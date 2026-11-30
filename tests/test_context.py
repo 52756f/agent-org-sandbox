@@ -82,3 +82,17 @@ def test_search_project_files_respects_max_results(tmp_path):
     matches = search_project_files(str(project), ["app.py"], "match", max_results=3)
 
     assert len(matches) == 3
+
+
+def test_search_project_files_truncates_very_long_lines(tmp_path):
+    project = tmp_path / "project"
+    project.mkdir()
+    long_line = ("a" * 5000) + "needle" + ("b" * 5000)
+    (project / "big.txt").write_text(long_line + "\n")
+
+    matches = search_project_files(str(project), ["big.txt"], "needle")
+
+    assert len(matches) == 1
+    snippet = matches[0]["snippet"]
+    assert len(snippet) <= 206  # 200-char window plus up to two "..." markers
+    assert "needle" in snippet
