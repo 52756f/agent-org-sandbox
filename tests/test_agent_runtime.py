@@ -106,6 +106,53 @@ def test_validate_agent_plan_rejects_invalid_agent():
     assert "agent" in message
 
 
+def test_validate_agent_plan_accepts_step_with_files_list():
+    ok, message = validate_agent_plan(
+        {"steps": [{"step": 1, "agent": "deepseek", "goal": "fix", "files": ["app.py"]}]}
+    )
+    assert ok is True, message
+
+
+def test_validate_agent_plan_rejects_non_list_files():
+    ok, message = validate_agent_plan(
+        {"steps": [{"step": 1, "agent": "deepseek", "goal": "fix", "files": "app.py"}]}
+    )
+    assert ok is False
+    assert "files" in message
+
+
+def test_validate_agent_plan_rejects_non_string_items_in_files():
+    ok, message = validate_agent_plan(
+        {"steps": [{"step": 1, "agent": "deepseek", "goal": "fix", "files": [5]}]}
+    )
+    assert ok is False
+    assert "files" in message
+
+
+def test_submit_plan_with_malformed_files_is_rejected_and_leaves_plan_unapproved(tmp_path):
+    decisions = [
+        {
+            "thought": "bad plan",
+            "action": "submit_plan",
+            "args": {
+                "plan": {
+                    "summary": "x",
+                    "steps": [
+                        {"step": 1, "agent": "deepseek", "goal": "fix", "detail_prompt": "f", "files": "app.py"},
+                    ],
+                }
+            },
+        },
+        {"thought": "done", "action": "finish", "args": {"report": "ok", "outcome": "blocked"}},
+    ]
+
+    state = _run(tmp_path, decisions)
+
+    assert "files" in state.history[0]["result"]["error"]
+    assert state.plan_approved is False
+    assert state.plan_scope_files == []
+
+
 def test_full_flow_research_plan_coding_write_finish(monkeypatch, tmp_path):
     monkeypatch.setattr(runtime, "run_research_step", _research)
     monkeypatch.setattr(runtime, "run_code_step", _coding)

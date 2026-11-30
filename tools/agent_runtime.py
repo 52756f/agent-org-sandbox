@@ -206,6 +206,11 @@ def validate_agent_plan(plan: dict) -> tuple[bool, str]:
             return False, f"plan: invalid agent {step.get('agent')!r}"
         if not isinstance(step.get("goal"), str) or not step["goal"].strip():
             return False, f"plan: step {step.get('step')} has no goal"
+        files = step.get("files")
+        if files is not None and (
+            not isinstance(files, list) or not all(isinstance(f, str) for f in files)
+        ):
+            return False, f"plan: step {step.get('step')} 'files' must be a list of strings"
     return True, "plan: ok"
 
 
@@ -588,14 +593,14 @@ def _execute_action(state: AgentState, decision: dict, hitl, *, mock: bool) -> d
             ok, message = validate_agent_plan(final_plan)
             if not ok:
                 return {"error": f"edited plan invalid: {message}"}
-            state.plan = final_plan
-            state.plan_approved = True
-            state.plan_feedback = ""
             scope: list[str] = []
             for step in final_plan.get("steps") or []:
                 for path in step.get("files") or []:
                     if path not in scope:
                         scope.append(path)
+            state.plan = final_plan
+            state.plan_approved = True
+            state.plan_feedback = ""
             state.plan_scope_files = scope
             return {"plan_approved": True, "plan": final_plan}
         state.plan_rejections += 1
