@@ -31,6 +31,21 @@ def test_estimate_cost_zero_for_zero_usage():
     assert estimate_cost_usd("deepseek", usage, model="deepseek-v4-pro") == 0.0
 
 
+def test_deepseek_v4_pro_has_a_verified_rate():
+    assert "deepseek-v4-pro" in MODEL_PRICING_PER_1M_USD
+
+
+def test_deepseek_flash_has_a_verified_rate():
+    assert "deepseek-flash" in MODEL_PRICING_PER_1M_USD
+
+
+def test_deepseek_orchestrator_and_coder_are_not_priced_identically():
+    orchestrator_rates = MODEL_PRICING_PER_1M_USD["deepseek-v4-pro"]
+    coder_rates = MODEL_PRICING_PER_1M_USD["deepseek-flash"]
+    assert orchestrator_rates != coder_rates
+    assert orchestrator_rates["output"] > coder_rates["output"]
+
+
 def test_accumulate_sums_tokens_and_cost_across_records():
     records = [
         {
