@@ -38,6 +38,11 @@ def test_deepseek_role_defaults(monkeypatch):
         importlib.reload(config)
 
 
+def test_dead_verifier_constants_are_removed():
+    assert not hasattr(config, "MIN_RELEVANCE_SCORE")
+    assert not hasattr(config, "REQUIRE_PATH_WHITELIST")
+
+
 def test_legacy_deepseek_model_env_still_overrides_coder(monkeypatch):
     monkeypatch.delenv("DEEPSEEK_ORCHESTRATOR_MODEL", raising=False)
     monkeypatch.delenv("DEEPSEEK_CODER_MODEL", raising=False)

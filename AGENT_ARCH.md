@@ -558,10 +558,6 @@ MAX_RETRIES = 1                     # retry once, then HITL
 GEMINI_TIMEOUT = 180                # seconds
 DEEPSEEK_TIMEOUT = 300              # seconds (Code-Generierung dauert länger)
 VERIFIER_PASS_THRESHOLD = 4          # alle Checks müssen bestehen
-
-# Quality thresholds
-MIN_RELEVANCE_SCORE = 0.70
-REQUIRE_PATH_WHITELIST = True        # DeepSeek darf project_path nie verlassen
 ```
 
 ---

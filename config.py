@@ -71,6 +71,3 @@ GEMINI_TIMEOUT = 180  # seconds — high-thinking Pro models can be slow on larg
 DEEPSEEK_TIMEOUT = 300  # seconds — full-file output for large files takes minutes
 
 VERIFIER_PASS_THRESHOLD = 4  # Contract, Spec, Quality, Consistency — all must pass
-
-MIN_RELEVANCE_SCORE = 0.70
-REQUIRE_PATH_WHITELIST = True  # DeepSeek may never write outside project_path
