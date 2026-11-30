@@ -249,7 +249,7 @@ class SuperhirnState(TypedDict):
 | `research_verdict` | OrchestratorAgent | CoderAgent (als Kontext), Human |
 | `code_output` | CoderAgent (DeepSeek) | OrchestratorAgent, Human |
 | `code_verdict` | OrchestratorAgent | Human |
-| `plan_approved` / `write_approved` | Human (via OrchestratorAgent erfasst) | OrchestratorAgent |
+| `plan_approved` / `write_approved` | OrchestratorAgent (zeichnet die Human-Entscheidung auf; alleiniger Writer) | OrchestratorAgent |
 | `final_report` | OrchestratorAgent | Human |
 
 ---
@@ -333,23 +333,24 @@ Output: Audit-Report + angewendete Fixes  |  gescaffoldetes Projekt
 
 ```
 Phase 1 — Foundation
-  [ ] Claude-Code-Skill-Grundgerüst anlegen (SKILL.md für /superhirn)
-  [ ] GOOGLE_API_KEY / DEEPSEEK_API_KEY als Umgebungsvariablen einrichten (bereits in ~/.bashrc vorhanden)
-  [ ] State-Schema definieren (state/schema.py) + Session-JSON-Logging
-  [ ] call_gemini.py und call_deepseek.py als schlanke API-Wrapper schreiben
-  [ ] Mock-Antworten für beide Wrapper zum Testen der Orchestrierungslogik
+  [x] Claude-Code-Skill-Grundgerüst anlegen (SKILL.md für /superhirn)
+  [x] GOOGLE_API_KEY / DEEPSEEK_API_KEY als Umgebungsvariablen einrichten (bereits in ~/.bashrc vorhanden)
+  [x] State-Schema definieren (state/schema.py) — Session-JSON-Logging selbst noch offen (siehe Phase 4)
+  [x] call_gemini.py und call_deepseek.py als schlanke API-Wrapper schreiben
+  [x] Mock-Antworten für beide Wrapper zum Testen der Orchestrierungslogik
 
 Phase 2 — Agents
-  [ ] OrchestratorAgent-Logik in SKILL.md: Projekt laden, Plan erstellen
+  [x] OrchestratorAgent-Logik in SKILL.md: Projekt laden, Plan erstellen
       System prompt: Dispatcher-Rolle, erzwingt strukturierten Plan
-  [ ] ResearcherAgent-Prompt-Template (Gemini) + eigenes Read-Tool-Wrapper
+  [x] ResearcherAgent-Prompt-Template (Gemini) + eigenes Read-Tool-Wrapper
       Output-Schema: findings[], summary
-  [ ] GeminiResearchVerifier-Rubrik in SKILL.md
-  [ ] CoderAgent-Prompt-Template (DeepSeek) + eigenes Read-/Write-Tool-Wrapper
+  [x] GeminiResearchVerifier-Rubrik in SKILL.md
+  [x] CoderAgent-Prompt-Template (DeepSeek) + eigenes Read-/Write-Tool-Wrapper
       Output-Schema: proposed_changes[], write_executed
-  [ ] DeepSeekCoderVerifier-Rubrik in SKILL.md + tools/verify_code.py (Lint/Syntax-Check)
-  [ ] Unit-Test: call_gemini/call_deepseek liefern erwartete Output-Shape (gegen Mocks)
-  [ ] Unit-Test: Verifier erkennt gültige/ungültige Outputs korrekt
+  [x] DeepSeekCoderVerifier-Rubrik in SKILL.md + tools/verify_code.py (Lint/Syntax-Check)
+  [x] Unit-Test: call_gemini/call_deepseek liefern erwartete Output-Shape (gegen Mocks UND gegen echte API-Antwort-Form)
+  [ ] Unit-Test: Verifier erkennt gültige/ungültige Outputs korrekt (die Rubrik selbst läuft als Claude-Reasoning,
+      nicht als deterministischer Code — hier sinnvoll nur als Prompt-Eval, nicht als pytest-Unit-Test)
 
 Phase 3 — Orchestration
   [ ] Dispatch-Logik verdrahten: Plan → Gemini → Verifier → DeepSeek → Verifier → Write
@@ -359,11 +360,14 @@ Phase 3 — Orchestration
   [ ] End-to-End-Test mit Mock-Projekt: Neues-Projekt-Durchlauf
 
 Phase 4 — Production hardening
-  [ ] Echte Gemini-/DeepSeek-API-Calls statt Mocks
-  [ ] Timeout pro API-Call (empfohlen: 60s Gemini, 90s DeepSeek für Code-Generierung)
+  [x] Echte Gemini-/DeepSeek-API-Calls statt Mocks (urllib-basiert, kein SDK-Dependency —
+      pip-Install war im Sandbox-Python "externally managed" und blockiert; bei Bedarf später
+      auf google-genai/openai-SDK umstellen, dafür wäre ein venv nötig)
+  [x] Timeout pro API-Call (60s Gemini, 90s DeepSeek für Code-Generierung)
   [ ] Exponential Backoff bei API-Fehlern
   [ ] Session-Logging für jeden Lauf (sessions/<timestamp>.json) zur Nachvollziehbarkeit
-  [ ] Pfad-Whitelist-Check hart absichern (DeepSeek darf project_path nie verlassen)
+  [x] Pfad-Whitelist-Check hart absichern (tools/path_safety.py + apply_changes prüfen jeden
+      Pfad vor jedem Write, All-or-Nothing pro Batch)
   [ ] Kosten-Tracking: Tokens/Calls pro Lauf für Gemini und DeepSeek loggen
 ```
 

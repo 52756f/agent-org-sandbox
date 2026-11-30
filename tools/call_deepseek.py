@@ -1,4 +1,21 @@
+import json
 import os
+import re
+import urllib.request
+
+
+def _post_json(url: str, payload: dict, headers: dict, timeout: int) -> dict:
+    """The only network-touching line in this module — tests monkeypatch this,
+    never the real network, so no test ever calls out to DeepSeek."""
+    body = json.dumps(payload).encode("utf-8")
+    req = urllib.request.Request(url, data=body, headers=headers, method="POST")
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def _extract_json_block(text: str) -> dict:
+    cleaned = re.sub(r"^```(?:json)?|```$", "", text.strip(), flags=re.MULTILINE).strip()
+    return json.loads(cleaned)
 
 
 def call_deepseek(
@@ -9,8 +26,9 @@ def call_deepseek(
     mock: bool = False,
 ) -> dict:
     """CoderAgent wrapper (AGENT_ARCH.md). DeepSeek proposes changes but never writes
-    them itself here — `write_executed` is always False from this call; actual writes
-    happen only through tools.apply_changes after HITL Checkpoint 2 approves them.
+    them itself here — `write_executed` is always False from this call, even if the
+    model claims otherwise; actual writes happen only through tools.apply_changes
+    after HITL Checkpoint 2 approves them.
     """
     if mock:
         target = project_files[0] if project_files else "app/new_file.py"
@@ -29,7 +47,31 @@ def call_deepseek(
     if not api_key:
         raise RuntimeError("DEEPSEEK_API_KEY is not set — cannot call DeepSeek in non-mock mode")
 
-    raise NotImplementedError(
-        "Real DeepSeek API call not wired up yet. "
-        "Implement in Phase 4 of AGENT_ARCH.md's implementation order."
+    url = "https://api.deepseek.com/chat/completions"
+    prompt = (
+        "Du bist CoderAgent in Superhirn (siehe AGENT_ARCH.md). "
+        f"project_path={project_path}. Projektdateien: {project_files}. "
+        f"Research-Findings: {research_findings}. Auftrag: {detail_prompt}\n\n"
+        'Antworte AUSSCHLIESSLICH mit JSON der Form '
+        '{"proposed_changes": [{"file": str, "action": "create|modify|delete", "diff_or_content": str}]}. '
+        "Du schreibst hier nichts selbst — nur der Vorschlag wird zurueckgegeben."
     )
+    payload = {
+        "model": "deepseek-coder",
+        "messages": [{"role": "user", "content": prompt}],
+    }
+    headers = {
+        "Content-Type": "application/json",
+        "Authorization": f"Bearer {api_key}",
+    }
+
+    response = _post_json(url, payload, headers, timeout=90)
+
+    try:
+        text = response["choices"][0]["message"]["content"]
+        parsed = _extract_json_block(text)
+    except (KeyError, IndexError, json.JSONDecodeError) as e:
+        raise ValueError(f"DeepSeek returned a response DeepSeekCoderVerifier's contract check would reject: {e}") from e
+
+    parsed["write_executed"] = False  # never trust the model's own claim
+    return parsed
