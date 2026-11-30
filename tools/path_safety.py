@@ -19,3 +19,16 @@ def ensure_within(path: str, root: str) -> str:
         raise PathEscapeError(f"{path!r} escapes project root {root!r}")
 
     return str(resolved_path)
+
+
+def resolve_project_path(path: str, root: str) -> str:
+    """Resolve a model-supplied path against the project root, then enforce containment.
+
+    Models naturally emit project-relative paths (``app/main.py``). Resolving those
+    against the *process* CWD made every such change look like an escape whenever
+    the pipeline was started from the repo root instead of ``project_path``.
+    """
+    candidate = Path(path)
+    if not candidate.is_absolute():
+        candidate = Path(root) / candidate
+    return ensure_within(str(candidate), root)

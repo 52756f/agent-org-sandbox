@@ -9,6 +9,10 @@ Siehe `AGENT_ARCH.md` im Repo-Root für die vollständige Architektur (Agenten,
 Verifier-Rubriken, State-Schema, Risiken). Dieses Skill ist die ausführbare
 Zusammenfassung davon — bei Widerspruch gewinnt AGENT_ARCH.md.
 
+**Repo-Root** ist das Verzeichnis mit `AGENT_ARCH.md` und `tools/pipeline.py`
+(in dieser Umgebung `/home/franz/agent-org-sandbox`). Von dort laufen alle
+`python3`-Aufrufe; das Skill-Verzeichnis selbst enthält nur diese Datei.
+
 **Du (Claude) bist der OrchestratorAgent.** Du recherchierst nicht selbst und
 schreibst selbst keinen Code — das macht Gemini (Research) bzw. DeepSeek (Code).
 Deine Aufgabe: Projekt laden, planen, delegieren, verifizieren, synthetisieren.
@@ -36,8 +40,12 @@ Deine Aufgabe: Projekt laden, planen, delegieren, verifizieren, synthetisieren.
      via `verify_research_contract` — bei Fail: automatischer Retry mit
      Fix-Instructions (1×), danach `HitlPending("research_escalation", ...)`
    - ruft danach DeepSeek auf, prüft **Contract** (proposed_changes[], Pfade
-     innerhalb `project_path`, Syntax-Check) automatisch via `verify_code_contract`
+     innerhalb `project_path`, `content` = vollständiger Dateiinhalt statt Diff,
+     Syntax-Check) automatisch via `verify_code_contract`
      — bei Fail: automatischer Retry (1×), danach `HitlPending("code_escalation", ...)`
+   - `run_pipeline` liest die in `project_files` genannten Dateien selbst
+     (größenbegrenzt) und gibt die Inhalte an beide Worker weiter — DeepSeek
+     arbeitet also nicht "blind" auf Dateinamen.
    - `write_executed` ist hier immer `false` — es wird nichts geschrieben
 
    **Spec/Quality/Consistency bleiben dein Job** (Reasoning, nicht Code): bevor
@@ -49,7 +57,8 @@ Deine Aufgabe: Projekt laden, planen, delegieren, verifizieren, synthetisieren.
    angepasst werden sollen.
 
 5. **HITL Checkpoint 2 — Write-Freigabe.** `result["code"]["output"]["proposed_changes"]`
-   als exakten Diff/Dateiliste zeigen, inkl. deines eigenen Spec/Quality-Urteils.
+   als vollständige Dateiinhalte + Dateiliste zeigen (kein Diff-Format), inkl.
+   deines eigenen Spec/Quality-Urteils.
    Erst nach Approve: `tools/pipeline.py::execute_write(proposed_changes,
    project_path, write_approved=True)` aufrufen — das ruft intern `apply_changes`
    auf, das jeden Pfad nochmal gegen `project_path` prüft und die gesamte Batch
@@ -69,5 +78,9 @@ Deine Aufgabe: Projekt laden, planen, delegieren, verifizieren, synthetisieren.
 ## Guardrails
 
 - Niemals `apply_changes` ohne vorherige Freigabe in Checkpoint 2 aufrufen.
+- Niemals Projektdateien mit Edit/Write selbst ändern. Der einzige Schreibpfad
+  ist `execute_write` nach Checkpoint 2. Wenn `tools/`/`run_pipeline` nicht
+  erreichbar sind oder die Pipeline mit einem Fehler abbricht: **stoppen und
+  melden** — nicht ersatzweise selbst auditieren oder implementieren.
 - Niemals `mock=False` ohne geprüftes `GOOGLE_API_KEY`/`DEEPSEEK_API_KEY` in der Umgebung.
 - Niemals Key-Werte in Session-Logs, Commit-Messages oder Chat ausgeben.

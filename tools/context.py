@@ -1,0 +1,64 @@
+from pathlib import Path
+
+from tools.path_safety import PathEscapeError, resolve_project_path
+
+MAX_TOTAL_CONTEXT_CHARS = 200_000
+MAX_FILE_CONTEXT_CHARS = 50_000
+
+
+def load_project_context(
+    project_path: str,
+    project_files: list[str],
+    max_total_chars: int = MAX_TOTAL_CONTEXT_CHARS,
+    max_file_chars: int = MAX_FILE_CONTEXT_CHARS,
+) -> dict[str, str]:
+    """Read the files the plan named, so workers actually see code instead of paths.
+
+    Paths are resolved against ``project_path`` and must stay inside it. Binary
+    files are skipped; oversized files are truncated with a marker. The result is
+    a plain ``{path: content}`` dict that both worker prompts embed.
+    """
+    context: dict[str, str] = {}
+    total = 0
+
+    for requested in project_files:
+        if total >= max_total_chars:
+            break
+        try:
+            target = resolve_project_path(requested, project_path)
+        except (PathEscapeError, TypeError, ValueError):
+            continue
+
+        path = Path(target)
+        if not path.is_file():
+            continue
+        try:
+            text = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+
+        truncated = False
+        if len(text) > max_file_chars:
+            text = text[:max_file_chars]
+            truncated = True
+        remaining = max_total_chars - total
+        if len(text) > remaining:
+            text = text[:remaining]
+            truncated = True
+        if truncated:
+            text += "\n[... Datei fuer den Kontext gekuerzt ...]"
+
+        context[requested] = text
+        total += len(text)
+
+    return context
+
+
+def format_context(context: dict[str, str]) -> str:
+    if not context:
+        return "(keine Dateiinhalte geladen)"
+    blocks = [
+        f"=== FILE: {path} ===\n{content}\n=== END FILE: {path} ==="
+        for path, content in context.items()
+    ]
+    return "\n\n".join(blocks)

@@ -87,7 +87,7 @@ pip3 install --break-system-packages pytest   # oder: venv anlegen und dort inst
 python3 -m pytest -q
 ```
 
-Sollte `57 passed` zeigen (Stand: Phase 4 in AGENT_ARCH.md). Läuft komplett ohne
+Sollte `71 passed` zeigen (Stand: DeepSeek-Delegations-Fix). Läuft komplett ohne
 echte API-Keys — alle Tests arbeiten mit Mocks.
 
 ## 7. Erster echter Lauf

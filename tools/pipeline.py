@@ -1,8 +1,9 @@
 from tools.apply_changes import apply_changes
 from tools.call_deepseek import call_deepseek
 from tools.call_gemini import call_gemini
-from tools.path_safety import PathEscapeError, ensure_within
-from tools.verify_code import check_syntax
+from tools.context import load_project_context
+from tools.path_safety import PathEscapeError, resolve_project_path
+from tools.verify_code import check_syntax, is_probably_diff
 
 MAX_RETRIES = 1  # one retry, then HITL (AGENT_ARCH.md VerifierAgent configuration)
 
@@ -41,16 +42,27 @@ def verify_code_contract(output: dict, project_path: str) -> tuple[bool, str]:
         return False, "contract: missing or empty 'proposed_changes'"
 
     for change in changes:
-        if not {"file", "action", "diff_or_content"} <= change.keys():
+        if not isinstance(change, dict) or not {"file", "action"} <= change.keys():
             return False, f"contract: change missing required keys: {change}"
         if change["action"] not in ("create", "modify", "delete"):
             return False, f"contract: invalid action {change['action']!r}"
         try:
-            ensure_within(change["file"], project_path)
-        except PathEscapeError as e:
+            resolve_project_path(change["file"], project_path)
+        except (PathEscapeError, TypeError, ValueError) as e:
             return False, f"contract: {e}"
         if change["action"] in ("create", "modify"):
-            ok, message = check_syntax(change["file"], change["diff_or_content"])
+            content = change.get("content")
+            if not isinstance(content, str):
+                return False, (
+                    f"contract: {change['file']!r} needs string 'content' with the "
+                    "complete new file content (diffs are not accepted)"
+                )
+            if is_probably_diff(content):
+                return False, (
+                    f"contract: {change['file']!r} 'content' looks like a diff; "
+                    "send the complete new file content"
+                )
+            ok, message = check_syntax(change["file"], content)
             if not ok:
                 return False, f"quality: {message}"
 
@@ -62,13 +74,29 @@ def verify_code_contract(output: dict, project_path: str) -> tuple[bool, str]:
 
 # --- retry-once-then-HITL steps -------------------------------------------
 
-def run_research_step(detail_prompt: str, project_files: list[str], task_type: str, mock: bool = True) -> dict:
+def run_research_step(
+    detail_prompt: str,
+    project_files: list[str],
+    task_type: str,
+    project_context: dict[str, str] | None = None,
+    mock: bool = True,
+) -> dict:
     prompt = detail_prompt
     attempt = 0
     while True:
         attempt += 1
-        output = call_gemini(prompt, project_files, task_type, mock=mock)
-        ok, message = verify_research_contract(output)
+        try:
+            output = call_gemini(
+                prompt,
+                project_files,
+                task_type,
+                project_context=project_context,
+                mock=mock,
+            )
+            ok, message = verify_research_contract(output)
+        except Exception as e:  # noqa: BLE001 — worker errors must end in HITL, not a crash
+            output = {"findings": [], "summary": "", "error": f"{type(e).__name__}: {e}"}
+            ok, message = False, f"worker error: {type(e).__name__}: {e}"
         if ok:
             return {"output": output, "attempts": attempt, "verdict": {"pass": True, "message": message}}
         if attempt > MAX_RETRIES:
@@ -76,7 +104,7 @@ def run_research_step(detail_prompt: str, project_files: list[str], task_type: s
                 "research_escalation",
                 {"last_output": output, "verdict": message, "attempts": attempt},
             )
-        prompt = f"{detail_prompt}\n\nFIX INSTRUCTIONS (vorheriger Versuch ungueltig): {message}"
+        prompt = f"{detail_prompt}\n\nFEEDBACK ZUM VORHERIGEN VERSUCH (bitte korrigieren): {message}"
 
 
 def run_code_step(
@@ -84,14 +112,26 @@ def run_code_step(
     research_findings: dict | None,
     project_files: list[str],
     project_path: str,
+    project_context: dict[str, str] | None = None,
     mock: bool = True,
 ) -> dict:
     prompt = detail_prompt
     attempt = 0
     while True:
         attempt += 1
-        output = call_deepseek(prompt, research_findings, project_files, project_path, mock=mock)
-        ok, message = verify_code_contract(output, project_path)
+        try:
+            output = call_deepseek(
+                prompt,
+                research_findings,
+                project_files,
+                project_path,
+                project_context=project_context,
+                mock=mock,
+            )
+            ok, message = verify_code_contract(output, project_path)
+        except Exception as e:  # noqa: BLE001 — worker errors must end in HITL, not a crash
+            output = {"proposed_changes": [], "write_executed": False, "error": f"{type(e).__name__}: {e}"}
+            ok, message = False, f"worker error: {type(e).__name__}: {e}"
         if ok:
             return {"output": output, "attempts": attempt, "verdict": {"pass": True, "message": message}}
         if attempt > MAX_RETRIES:
@@ -99,7 +139,7 @@ def run_code_step(
                 "code_escalation",
                 {"last_output": output, "verdict": message, "attempts": attempt},
             )
-        prompt = f"{detail_prompt}\n\nFIX INSTRUCTIONS (vorheriger Versuch ungueltig): {message}"
+        prompt = f"{detail_prompt}\n\nFEEDBACK ZUM VORHERIGEN VERSUCH (bitte korrigieren): {message}"
 
 
 # --- HITL checkpoints -------------------------------------------------------
@@ -121,17 +161,32 @@ def run_pipeline(
             {"user_prompt": user_prompt, "task_type": task_type, "project_files": project_files},
         )
 
+    project_context = load_project_context(project_path, project_files)
     research = run_research_step(
-        f"[{task_type}] {user_prompt}", project_files, task_type, mock=mock
+        f"[{task_type}] {user_prompt}",
+        project_files,
+        task_type,
+        project_context=project_context,
+        mock=mock,
     )
     code = run_code_step(
-        f"[{task_type}] {user_prompt}", research["output"], project_files, project_path, mock=mock
+        f"[{task_type}] {user_prompt}",
+        research["output"],
+        project_files,
+        project_path,
+        project_context=project_context,
+        mock=mock,
     )
     usage_records = [
         {"provider": "gemini", "usage": research["output"]["usage"]},
         {"provider": "deepseek", "usage": code["output"]["usage"]},
     ]
-    return {"research": research, "code": code, "usage_records": usage_records}
+    return {
+        "research": research,
+        "code": code,
+        "usage_records": usage_records,
+        "context_files": sorted(project_context),
+    }
 
 
 def execute_write(proposed_changes: list[dict], project_path: str, write_approved: bool) -> list[str]:

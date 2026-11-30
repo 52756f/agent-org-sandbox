@@ -20,7 +20,7 @@ def test_mock_mode_returns_proposed_changes_with_write_not_executed(monkeypatch)
     assert isinstance(result["proposed_changes"], list)
     assert len(result["proposed_changes"]) >= 1
     change = result["proposed_changes"][0]
-    assert {"file", "action", "diff_or_content"} <= change.keys()
+    assert {"file", "action", "content"} <= change.keys()
     assert result["write_executed"] is False
 
 
@@ -47,7 +47,7 @@ def test_real_mode_sends_prompt_and_parses_model_json_forcing_write_executed_fal
         captured["payload"] = payload
         model_json_text = (
             '{"proposed_changes": [{"file": "app/db.py", "action": "modify", '
-            '"diff_or_content": "fixed"}], "write_executed": true}'
+            '"content": "fixed"}], "write_executed": true}'
         )
         return {"choices": [{"message": {"content": model_json_text}}]}
 
@@ -58,6 +58,7 @@ def test_real_mode_sends_prompt_and_parses_model_json_forcing_write_executed_fal
         research_findings={"summary": "x"},
         project_files=["app/db.py"],
         project_path="/tmp/some-project",
+        project_context={"app/db.py": "def query(): pass\n"},
         mock=False,
     )
 
@@ -66,6 +67,11 @@ def test_real_mode_sends_prompt_and_parses_model_json_forcing_write_executed_fal
     assert result["proposed_changes"][0]["file"] == "app/db.py"
     assert "fake-key-for-test" in captured["headers"].get("Authorization", "")
     assert "Fixe die SQL-Injection" in str(captured["payload"])
+    assert "def query(): pass" in str(captured["payload"])
+    assert captured["payload"]["model"] == "deepseek-v4-pro"
+    assert captured["payload"]["temperature"] == 0
+    assert captured["payload"]["max_tokens"] > 0
+    assert captured["payload"]["response_format"] == {"type": "json_object"}
 
 
 def test_real_mode_raises_on_malformed_model_output(monkeypatch):
@@ -109,6 +115,42 @@ def test_real_mode_retries_transient_network_error_then_succeeds(monkeypatch):
 
     assert result["proposed_changes"] == []
     assert len(calls) == 2
+
+
+def test_real_mode_rejects_truncated_response(monkeypatch):
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "fake-key-for-test")
+
+    def fake_post_json(url, payload, headers, timeout):
+        return {"choices": [{"message": {"content": ""}, "finish_reason": "length"}]}
+
+    monkeypatch.setattr(call_deepseek_module, "_post_json", fake_post_json)
+
+    with pytest.raises(ValueError, match="truncated"):
+        call_deepseek(
+            detail_prompt="x",
+            research_findings=None,
+            project_files=[],
+            project_path="/tmp/p",
+            mock=False,
+        )
+
+
+def test_real_mode_rejects_empty_content(monkeypatch):
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "fake-key-for-test")
+
+    def fake_post_json(url, payload, headers, timeout):
+        return {"choices": [{"message": {"content": "", "reasoning_content": "thinking..."}}]}
+
+    monkeypatch.setattr(call_deepseek_module, "_post_json", fake_post_json)
+
+    with pytest.raises(ValueError, match="empty"):
+        call_deepseek(
+            detail_prompt="x",
+            research_findings=None,
+            project_files=[],
+            project_path="/tmp/p",
+            mock=False,
+        )
 
 
 def test_real_mode_includes_normalized_usage_from_response(monkeypatch):

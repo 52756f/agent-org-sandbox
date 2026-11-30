@@ -102,7 +102,7 @@ Der Lösungsweg hängt vom Auftrag ab (Audit vs. neues Projekt) und die beiden W
 **Output shape:**
 ```json
 {
-  "proposed_changes": [{ "file": "path", "action": "create | modify | delete", "diff_or_content": "string" }],
+  "proposed_changes": [{ "file": "path", "action": "create | modify | delete", "content": "vollständiger neuer Dateiinhalt (kein Diff)" }],
   "write_executed": false
 }
 ```
@@ -116,7 +116,7 @@ Der Lösungsweg hängt vom Auftrag ab (Audit vs. neues Projekt) und die beiden W
 | Verifier | Guards | Contract check | Spec check | Quality bar | Consistency ref |
 |----------|--------|---------------|-----------|------------|----------------|
 | GeminiResearchVerifier | ResearcherAgent | `findings[]`, `summary` Pflichtfelder vorhanden | adressiert genau das Detail-Prompt-Thema; mind. 1 Finding pro Unterthema oder explizit leer | Relevanz-Score ≥ 70% (vom Orchestrator eingeschätzt), keine unbelegten Quellen | Muss zum geladenen Projekt-Kontext (Tech-Stack) passen |
-| DeepSeekCoderVerifier | CoderAgent | `proposed_changes[]` mit `file`/`action`/`diff_or_content`, Pfade innerhalb `project_path` | ändert nur im Plan vorgesehene Dateien; setzt die Anforderung tatsächlich um; keine Löschung außerhalb des Scopes | syntaktisch valide (Lint/Parse-Check), folgt bestehenden Projekt-Konventionen | widerspricht nicht den Gemini-Findings (z. B. keine Reintroduktion einer gefundenen Vulnerability) |
+| DeepSeekCoderVerifier | CoderAgent | `proposed_changes[]` mit `file`/`action`/`content` (vollständiger Dateiinhalt, kein Diff), Pfade innerhalb `project_path` | ändert nur im Plan vorgesehene Dateien; setzt die Anforderung tatsächlich um; keine Löschung außerhalb des Scopes | syntaktisch valide (Lint/Parse-Check), folgt bestehenden Projekt-Konventionen | widerspricht nicht den Gemini-Findings (z. B. keine Reintroduktion einer gefundenen Vulnerability) |
 
 Beide Verifier laufen als Reasoning-Schritt des Orchestrators selbst (Claude prüft die Rubrik direkt) — kein separater Verifier-Agent nötig, da Claude ohnehin jeden Worker-Call entgegennimmt.
 
@@ -151,7 +151,7 @@ FIX INSTRUCTIONS:
 
 ### DeepSeekCoderVerifier — rubric detail
 
-**Contract:** Output muss `proposed_changes` (Liste von Objekten mit `file`, `action`, `diff_or_content`) enthalten; alle Pfade müssen innerhalb `project_path` liegen.
+**Contract:** Output muss `proposed_changes` (Liste von Objekten mit `file`, `action`, `content`) enthalten; `content` ist immer der vollständige neue Dateiinhalt (keine Diffs/Patches), und alle Pfade müssen innerhalb `project_path` liegen. Relative Pfade werden gegen `project_path` aufgelöst.
 
 **Spec compliance:**
 - [ ] Ändert nur Dateien, die im Plan/Detail-Prompt vorgesehen sind
@@ -425,7 +425,7 @@ superhirn/
 ```python
 # config.py
 GOOGLE_MODEL = os.environ.get("GOOGLE_MODEL", "gemini-2.5-pro")  # env var already in use
-DEEPSEEK_MODEL = "deepseek-coder"
+DEEPSEEK_MODEL = os.environ.get("DEEPSEEK_MODEL", "deepseek-v4-pro")
 MAX_RETRIES = 1                     # retry once, then HITL
 GEMINI_TIMEOUT = 60                 # seconds
 DEEPSEEK_TIMEOUT = 90                # seconds (Code-Generierung dauert länger)

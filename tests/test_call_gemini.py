@@ -55,6 +55,7 @@ def test_real_mode_sends_prompt_and_parses_model_json(monkeypatch):
         detail_prompt="Suche nach schwachen Hashfunktionen",
         project_files=["app/auth.py"],
         task_type="audit",
+        project_context={"app/auth.py": "import hashlib\n"},
         mock=False,
     )
 
@@ -62,6 +63,8 @@ def test_real_mode_sends_prompt_and_parses_model_json(monkeypatch):
     assert result["findings"][0]["topic"] == "auth"
     assert "fake-key-for-test" in captured["url"]
     assert "Suche nach schwachen Hashfunktionen" in str(captured["payload"])
+    assert "import hashlib" in str(captured["payload"])
+    assert captured["payload"]["generationConfig"]["temperature"] == 0
 
 
 def test_real_mode_raises_on_malformed_model_output(monkeypatch):

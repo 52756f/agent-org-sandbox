@@ -1,7 +1,8 @@
 import os
 
 GOOGLE_MODEL = os.environ.get("GOOGLE_MODEL", "gemini-2.5-pro")
-DEEPSEEK_MODEL = "deepseek-coder"
+DEEPSEEK_MODEL = os.environ.get("DEEPSEEK_MODEL", "deepseek-v4-pro")
+DEEPSEEK_MAX_TOKENS = int(os.environ.get("DEEPSEEK_MAX_TOKENS", "16384"))
 
 MAX_RETRIES = 1  # retry once, then HITL (AGENT_ARCH.md VerifierAgent configuration)
 
