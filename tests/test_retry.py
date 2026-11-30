@@ -70,6 +70,22 @@ def test_does_not_retry_non_network_exceptions():
     assert sleeps == []
 
 
+def test_call_with_backoff_reads_max_attempts_from_config(monkeypatch):
+    import tools.retry as retry_module
+
+    monkeypatch.setattr(retry_module.config, "API_RETRY_MAX_ATTEMPTS", 2)
+    calls = []
+
+    def always_fails():
+        calls.append(1)
+        raise urllib.error.URLError("persistent")
+
+    with pytest.raises(urllib.error.URLError):
+        call_with_backoff(always_fails, sleep=lambda s: None)
+
+    assert len(calls) == 2
+
+
 def test_gives_up_after_max_attempts():
     calls = []
     sleeps = []

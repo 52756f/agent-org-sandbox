@@ -64,6 +64,9 @@ def google_model_for(task_type: str) -> str:
 
 MAX_RETRIES = 1  # retry once, then HITL (AGENT_ARCH.md VerifierAgent configuration)
 
+API_RETRY_MAX_ATTEMPTS = int(os.environ.get("SUPERHIRN_RETRY_MAX_ATTEMPTS", "3"))
+API_RETRY_BASE_DELAY_SECONDS = float(os.environ.get("SUPERHIRN_RETRY_BASE_DELAY_SECONDS", "1.0"))
+
 GEMINI_TIMEOUT = 180  # seconds — high-thinking Pro models can be slow on large context
 DEEPSEEK_TIMEOUT = 300  # seconds — full-file output for large files takes minutes
 
