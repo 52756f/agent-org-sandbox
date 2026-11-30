@@ -91,7 +91,7 @@ pip3 install --break-system-packages pytest   # oder: venv anlegen und dort inst
 python3 -m pytest -q
 ```
 
-Sollte `77 passed` zeigen (Stand: DeepSeek-Delegations-Fix). Läuft komplett ohne
+Sollte `82 passed` zeigen (Stand: DeepSeek-Delegations-Fix). Läuft komplett ohne
 echte API-Keys — alle Tests arbeiten mit Mocks.
 
 ## 7. Erster echter Lauf
@@ -114,3 +114,5 @@ Checkpoint 2 → Write).
 | `ModuleNotFoundError: No module named 'tools'` | Python läuft nicht im Repo-Root | `cd` ins Repo-Root oder `PYTHONPATH` setzen |
 | `pip install` schlägt mit "externally managed environment" fehl | Debian/Ubuntu-Systempython | `--break-system-packages` oder ein venv benutzen (nur für Tests nötig) |
 | DeepSeek/Gemini-Call hängt oder schlägt nach 3 Versuchen fehl | Netzwerk/Rate-Limit | `tools/retry.py` versucht automatisch 3× mit Backoff; danach ist es ein echter Fehler, kein Pipeline-Bug |
+| `worker error: DeepSeek response was truncated` | Output-Budget zu klein für vollständige Dateiinhalte | `call_deepseek` verdoppelt automatisch 64k→128k; wenn es dann noch scheitert, Step kleiner schneiden oder `DEEPSEEK_MAX_TOKENS_CEILING` erhöhen |
+| Timeout bei großen Dateien | Volle Datei-Rückgabe braucht Minuten | `DEEPSEEK_TIMEOUT` (Default 300s) bzw. `GEMINI_TIMEOUT` (180s) erhöhen |

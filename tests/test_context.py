@@ -1,0 +1,44 @@
+from tools.context import load_project_context
+
+
+def test_loads_named_files_with_their_content(tmp_path):
+    project = tmp_path / "project"
+    (project / "app").mkdir(parents=True)
+    (project / "app" / "main.py").write_text("x = 1\n")
+
+    context = load_project_context(str(project), ["app/main.py"])
+
+    assert context == {"app/main.py": "x = 1\n"}
+
+
+def test_skips_paths_escaping_the_project(tmp_path):
+    project = tmp_path / "project"
+    project.mkdir()
+    (tmp_path / "outside.py").write_text("secret\n")
+
+    context = load_project_context(str(project), ["../outside.py"])
+
+    assert context == {}
+
+
+def test_skips_binary_files(tmp_path):
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "blob.bin").write_bytes(b"\xff\xfe\x00\x01")
+
+    context = load_project_context(str(project), ["blob.bin"])
+
+    assert context == {}
+
+
+def test_truncates_oversized_files_with_a_marker(tmp_path):
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "big.txt").write_text("a" * 100)
+
+    context = load_project_context(
+        str(project), ["big.txt"], max_total_chars=50, max_file_chars=40
+    )
+
+    assert context["big.txt"].startswith("a" * 40)
+    assert "gekuerzt" in context["big.txt"]

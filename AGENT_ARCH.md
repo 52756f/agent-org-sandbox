@@ -368,7 +368,7 @@ Phase 4 — Production hardening
   [x] Echte Gemini-/DeepSeek-API-Calls statt Mocks (urllib-basiert, kein SDK-Dependency —
       pip-Install war im Sandbox-Python "externally managed" und blockiert; bei Bedarf später
       auf google-genai/openai-SDK umstellen, dafür wäre ein venv nötig)
-  [x] Timeout pro API-Call (60s Gemini, 90s DeepSeek für Code-Generierung)
+  [x] Timeout pro API-Call (180s Gemini, 300s DeepSeek für Code-Generierung)
   [x] Exponential Backoff bei API-Fehlern (tools/retry.py — nur transiente Fehler:
       Timeouts/URLError + HTTP 429/5xx; 401/403 und andere Exceptions sofort durchreichen)
   [x] Session-Logging für jeden Lauf (tools/session_log.py — redaktiert automatisch jeden

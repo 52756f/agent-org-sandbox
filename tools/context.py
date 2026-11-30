@@ -2,8 +2,11 @@ from pathlib import Path
 
 from tools.path_safety import PathEscapeError, resolve_project_path
 
-MAX_TOTAL_CONTEXT_CHARS = 200_000
-MAX_FILE_CONTEXT_CHARS = 50_000
+# Full-file replacement is only safe when the worker saw the whole file. These
+# caps fit a 3k-line Go file (~100k chars) plus its neighbours in one prompt.
+# Raise via the constants (not truncating below a file the worker may modify).
+MAX_TOTAL_CONTEXT_CHARS = 400_000
+MAX_FILE_CONTEXT_CHARS = 200_000
 
 
 def load_project_context(

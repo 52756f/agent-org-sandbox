@@ -103,7 +103,6 @@ def call_deepseek(
             {"role": "user", "content": prompt},
         ],
         "temperature": 0,
-        "max_tokens": config.DEEPSEEK_MAX_TOKENS,
         "response_format": {"type": "json_object"},
     }
     headers = {
@@ -111,21 +110,28 @@ def call_deepseek(
         "Authorization": f"Bearer {api_key}",
     }
 
-    response = call_with_backoff(
-        lambda: _post_json(url, payload, headers, timeout=config.DEEPSEEK_TIMEOUT)
-    )
-
-    try:
-        choice = response["choices"][0]
-        text = choice["message"].get("content") or ""
-    except (KeyError, IndexError, TypeError) as e:
-        raise ValueError(f"DeepSeek returned an unexpected response shape: {e}") from e
-
-    if choice.get("finish_reason") == "length":
-        raise ValueError(
-            "DeepSeek response was truncated (finish_reason=length); "
-            "raise DEEPSEEK_MAX_TOKENS and retry"
+    max_tokens = config.DEEPSEEK_MAX_TOKENS
+    while True:
+        payload["max_tokens"] = max_tokens
+        response = call_with_backoff(
+            lambda: _post_json(url, payload, headers, timeout=config.DEEPSEEK_TIMEOUT)
         )
+        try:
+            choice = response["choices"][0]
+            text = choice["message"].get("content") or ""
+        except (KeyError, IndexError, TypeError) as e:
+            raise ValueError(f"DeepSeek returned an unexpected response shape: {e}") from e
+
+        if choice.get("finish_reason") != "length":
+            break
+        if max_tokens >= config.DEEPSEEK_MAX_TOKENS_CEILING:
+            raise ValueError(
+                f"DeepSeek response still truncated at max_tokens={max_tokens}; "
+                "split the change into smaller files/steps or raise "
+                "DEEPSEEK_MAX_TOKENS_CEILING"
+            )
+        max_tokens = min(max_tokens * 2, config.DEEPSEEK_MAX_TOKENS_CEILING)
+
     if not text.strip():
         raise ValueError(
             "DeepSeek returned empty message content (a reasoning model may have "

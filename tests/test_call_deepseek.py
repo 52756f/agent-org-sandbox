@@ -135,6 +135,32 @@ def test_real_mode_rejects_truncated_response(monkeypatch):
         )
 
 
+def test_real_mode_escalates_max_tokens_on_truncation(monkeypatch):
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "fake-key-for-test")
+    monkeypatch.setattr(call_deepseek_module.config, "DEEPSEEK_MAX_TOKENS", 100)
+    monkeypatch.setattr(call_deepseek_module.config, "DEEPSEEK_MAX_TOKENS_CEILING", 400)
+    seen = []
+
+    def fake_post_json(url, payload, headers, timeout):
+        seen.append(payload["max_tokens"])
+        if len(seen) < 3:
+            return {"choices": [{"message": {"content": ""}, "finish_reason": "length"}]}
+        return {"choices": [{"message": {"content": '{"proposed_changes": []}'}, "finish_reason": "stop"}]}
+
+    monkeypatch.setattr(call_deepseek_module, "_post_json", fake_post_json)
+
+    result = call_deepseek(
+        detail_prompt="x",
+        research_findings=None,
+        project_files=[],
+        project_path="/tmp/p",
+        mock=False,
+    )
+
+    assert seen == [100, 200, 400]
+    assert result["proposed_changes"] == []
+
+
 def test_real_mode_rejects_empty_content(monkeypatch):
     monkeypatch.setenv("DEEPSEEK_API_KEY", "fake-key-for-test")
 
