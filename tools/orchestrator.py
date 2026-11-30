@@ -232,7 +232,7 @@ def review_output(
     spec = bool(checks.get("spec", raw.get("pass", False)))
     quality = bool(checks.get("quality", raw.get("pass", False)))
     consistency = bool(checks.get("consistency", raw.get("pass", False)))
-    passed = bool(contract_ok and spec and quality and consistency)
+    passed = bool(contract_ok) and sum([spec, quality, consistency]) >= config.VERIFIER_PASS_THRESHOLD - 1
     verdict = {
         "pass": passed,
         "checks": {

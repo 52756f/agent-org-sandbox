@@ -64,10 +64,13 @@ def google_model_for(task_type: str) -> str:
 
 MAX_RETRIES = 1  # retry once, then HITL (AGENT_ARCH.md VerifierAgent configuration)
 
+API_RETRY_MAX_ATTEMPTS = int(os.environ.get("SUPERHIRN_RETRY_MAX_ATTEMPTS", "3"))
+API_RETRY_BASE_DELAY_SECONDS = float(os.environ.get("SUPERHIRN_RETRY_BASE_DELAY_SECONDS", "1.0"))
+
 GEMINI_TIMEOUT = 180  # seconds — high-thinking Pro models can be slow on large context
 DEEPSEEK_TIMEOUT = 300  # seconds — full-file output for large files takes minutes
 
 VERIFIER_PASS_THRESHOLD = 4  # Contract, Spec, Quality, Consistency — all must pass
 
-MIN_RELEVANCE_SCORE = 0.70
-REQUIRE_PATH_WHITELIST = True  # DeepSeek may never write outside project_path
+SCOPE_DRIFT_WARN_RATIO = float(os.environ.get("SUPERHIRN_SCOPE_DRIFT_WARN_RATIO", "0.5"))
+SCOPE_DRIFT_MIN_LINES = int(os.environ.get("SUPERHIRN_SCOPE_DRIFT_MIN_LINES", "5"))

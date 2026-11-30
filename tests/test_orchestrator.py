@@ -182,6 +182,50 @@ def test_review_output_rejects_when_mechanical_contract_failed(monkeypatch):
     assert result["verdict"]["checks"]["contract"] is False
 
 
+def test_review_output_honors_a_lowered_pass_threshold(monkeypatch):
+    def fake_call_deepseek_json(**kwargs):
+        return {
+            "checks": {"spec": True, "quality": True, "consistency": False},
+            "reasoning": "minor inconsistency",
+            "fix_instructions": "",
+        }
+
+    monkeypatch.setattr(orchestrator_module, "call_deepseek_json", fake_call_deepseek_json)
+    monkeypatch.setattr(config, "VERIFIER_PASS_THRESHOLD", 3)
+
+    result = review_output(
+        user_prompt="Audit",
+        task_type="audit",
+        stage="code",
+        worker_output={"proposed_changes": []},
+        contract_ok=True,
+    )
+
+    assert result["verdict"]["pass"] is True  # 3 of 4 checks pass, threshold lowered to 3
+
+
+def test_review_output_never_passes_when_contract_fails_even_at_lowered_threshold(monkeypatch):
+    def fake_call_deepseek_json(**kwargs):
+        return {
+            "checks": {"spec": True, "quality": True, "consistency": True},
+            "reasoning": "",
+            "fix_instructions": "",
+        }
+
+    monkeypatch.setattr(orchestrator_module, "call_deepseek_json", fake_call_deepseek_json)
+    monkeypatch.setattr(config, "VERIFIER_PASS_THRESHOLD", 3)
+
+    result = review_output(
+        user_prompt="Audit",
+        task_type="audit",
+        stage="code",
+        worker_output={"proposed_changes": []},
+        contract_ok=False,
+    )
+
+    assert result["verdict"]["pass"] is False  # contract is a hard gate, not a vote
+
+
 def test_run_plan_mock_mode_runs_research_then_code(tmp_path):
     project = tmp_path / "project"
     project.mkdir()

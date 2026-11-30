@@ -1,3 +1,6 @@
+import difflib
+from pathlib import Path
+
 import config
 from tools.apply_changes import apply_changes
 from tools.call_deepseek import call_deepseek
@@ -39,18 +42,47 @@ def verify_research_contract(output: dict) -> tuple[bool, str]:
     return True, "contract: ok"
 
 
+def scope_drift_note(file_name: str, target: str, new_content: str) -> str:
+    """Informational only — never fails the contract. Flags a "modify" that
+    rewrote most of an existing file, so a human at Checkpoint 2 or the
+    orchestrator's next-round review doesn't have to spot it by eye alone.
+    """
+    path = Path(target)
+    if not path.is_file():
+        return ""
+    try:
+        old_text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return ""
+
+    old_lines = old_text.splitlines()
+    if len(old_lines) < config.SCOPE_DRIFT_MIN_LINES:
+        return ""
+
+    new_lines = new_content.splitlines()
+    ratio = difflib.SequenceMatcher(None, old_lines, new_lines).ratio()
+    changed_fraction = 1 - ratio
+    if changed_fraction > config.SCOPE_DRIFT_WARN_RATIO:
+        return (
+            f"note: {file_name} changed ~{changed_fraction:.0%} of its lines — "
+            "verify this wasn't an unintended full rewrite"
+        )
+    return ""
+
+
 def verify_code_contract(output: dict, project_path: str) -> tuple[bool, str]:
     changes = output.get("proposed_changes")
     if not changes or not isinstance(changes, list):
         return False, "contract: missing or empty 'proposed_changes'"
 
+    notes = []
     for change in changes:
         if not isinstance(change, dict) or not {"file", "action"} <= change.keys():
             return False, f"contract: change missing required keys: {change}"
         if change["action"] not in ("create", "modify", "delete"):
             return False, f"contract: invalid action {change['action']!r}"
         try:
-            resolve_project_path(change["file"], project_path)
+            target = resolve_project_path(change["file"], project_path)
         except (PathEscapeError, TypeError, ValueError) as e:
             return False, f"contract: {e}"
         if change["action"] in ("create", "modify"):
@@ -68,11 +100,15 @@ def verify_code_contract(output: dict, project_path: str) -> tuple[bool, str]:
             ok, message = check_syntax(change["file"], content)
             if not ok:
                 return False, f"quality: {message}"
+            if change["action"] == "modify":
+                note = scope_drift_note(change["file"], target, content)
+                if note:
+                    notes.append(note)
 
     if output.get("write_executed") is not False:
         return False, "contract: write_executed must be False before HITL Checkpoint 2"
 
-    return True, "contract: ok"
+    return True, "; ".join(["contract: ok", *notes])
 
 
 # --- retry-once-then-HITL steps -------------------------------------------

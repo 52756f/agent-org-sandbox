@@ -131,6 +131,63 @@ def test_verify_code_contract_rejects_legacy_diff_or_content(tmp_path):
     assert "content" in message
 
 
+def test_verify_code_contract_flags_large_rewrite_of_existing_file(tmp_path):
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "a.py").write_text("\n".join(f"line_{i} = {i}" for i in range(20)) + "\n")
+    output = {
+        "proposed_changes": [
+            {
+                "file": "a.py",
+                "action": "modify",
+                "content": "\n".join(f"different_{i} = {i * 2}" for i in range(20)) + "\n",
+            }
+        ],
+        "write_executed": False,
+    }
+
+    ok, message = verify_code_contract(output, str(project))
+
+    assert ok is True
+    assert "note:" in message
+    assert "a.py" in message
+
+
+def test_verify_code_contract_does_not_flag_small_targeted_edit(tmp_path):
+    project = tmp_path / "project"
+    project.mkdir()
+    lines = [f"line_{i} = {i}" for i in range(20)]
+    (project / "a.py").write_text("\n".join(lines) + "\n")
+    lines[0] = "line_0 = 999"
+    output = {
+        "proposed_changes": [
+            {"file": "a.py", "action": "modify", "content": "\n".join(lines) + "\n"}
+        ],
+        "write_executed": False,
+    }
+
+    ok, message = verify_code_contract(output, str(project))
+
+    assert ok is True
+    assert "note:" not in message
+
+
+def test_verify_code_contract_does_not_flag_newly_created_files(tmp_path):
+    project = tmp_path / "project"
+    project.mkdir()
+    output = {
+        "proposed_changes": [
+            {"file": "new.py", "action": "create", "content": "x = 1\n" * 20}
+        ],
+        "write_executed": False,
+    }
+
+    ok, message = verify_code_contract(output, str(project))
+
+    assert ok is True
+    assert "note:" not in message
+
+
 # --- retry logic ---------------------------------------------------------
 
 def test_run_research_step_succeeds_first_try_in_mock_mode():

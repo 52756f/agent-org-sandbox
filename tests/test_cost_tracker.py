@@ -31,6 +31,30 @@ def test_estimate_cost_zero_for_zero_usage():
     assert estimate_cost_usd("deepseek", usage, model="deepseek-v4-pro") == 0.0
 
 
+def test_deepseek_v4_pro_has_a_verified_rate():
+    assert "deepseek-v4-pro" in MODEL_PRICING_PER_1M_USD
+
+
+def test_deepseek_flash_has_a_verified_rate():
+    assert "deepseek-flash" in MODEL_PRICING_PER_1M_USD
+
+
+def test_deepseek_v4_pro_rate_uses_the_pessimistic_reported_estimate():
+    # Pricing-page snapshots conflict ($0.435/$0.87 vs $1.74/$3.48 for v4-pro);
+    # for a budget *cap* the wrong error direction is to pick the cheaper
+    # figure, since that would let AUTONOMOUS_MAX_COST_USD trip too late if
+    # the real rate turns out to be the higher one.
+    rates = MODEL_PRICING_PER_1M_USD["deepseek-v4-pro"]
+    assert rates == {"input": 1.74, "output": 3.48}
+
+
+def test_deepseek_orchestrator_and_coder_are_not_priced_identically():
+    orchestrator_rates = MODEL_PRICING_PER_1M_USD["deepseek-v4-pro"]
+    coder_rates = MODEL_PRICING_PER_1M_USD["deepseek-flash"]
+    assert orchestrator_rates != coder_rates
+    assert orchestrator_rates["output"] > coder_rates["output"]
+
+
 def test_accumulate_sums_tokens_and_cost_across_records():
     records = [
         {

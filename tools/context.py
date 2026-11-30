@@ -57,6 +57,69 @@ def load_project_context(
     return context
 
 
+SEARCH_SNIPPET_WINDOW_CHARS = 200
+
+
+def _windowed_snippet(line: str, match_index: int, window_chars: int) -> str:
+    """Bound a matched line to a window around the match, so one very long
+    line (minified JS, a lockfile, a one-line JSON fixture) cannot put
+    megabytes into state.history/sessions/*.json. Centers on the match.
+    """
+    if len(line) <= window_chars:
+        return line
+    half = window_chars // 2
+    start = max(0, match_index - half)
+    end = min(len(line), start + window_chars)
+    snippet = line[start:end]
+    if start > 0:
+        snippet = "..." + snippet
+    if end < len(line):
+        snippet = snippet + "..."
+    return snippet
+
+
+def search_project_files(
+    project_path: str,
+    files: list[str],
+    query: str,
+    max_results: int = 20,
+) -> list[dict]:
+    """Case-insensitive substring search across the given files, so the
+    autonomous orchestrator can locate relevant files instead of guessing from
+    a flat path list. Read-only and free — makes no model/API call, so it is
+    never counted against the agent-call budget. Snippets are windowed to
+    SEARCH_SNIPPET_WINDOW_CHARS around the match (see _windowed_snippet).
+    """
+    needle = query.lower()
+    matches: list[dict] = []
+
+    for requested in files:
+        if len(matches) >= max_results:
+            break
+        try:
+            target = resolve_project_path(requested, project_path)
+        except (PathEscapeError, TypeError, ValueError):
+            continue
+
+        path = Path(target)
+        if not path.is_file():
+            continue
+        try:
+            text = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+
+        for line_number, line in enumerate(text.splitlines(), start=1):
+            match_index = line.lower().find(needle)
+            if match_index != -1:
+                snippet = _windowed_snippet(line, match_index, SEARCH_SNIPPET_WINDOW_CHARS)
+                matches.append({"file": requested, "line": line_number, "snippet": snippet})
+                if len(matches) >= max_results:
+                    break
+
+    return matches
+
+
 def format_context(context: dict[str, str]) -> str:
     if not context:
         return "(keine Dateiinhalte geladen)"

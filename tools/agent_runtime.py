@@ -19,7 +19,7 @@ from typing import Callable
 
 import config
 from tools.call_deepseek import call_deepseek_json
-from tools.context import load_project_context
+from tools.context import load_project_context, search_project_files
 from tools.cost_tracker import accumulate
 from tools.pipeline import (
     execute_write,
@@ -33,6 +33,7 @@ ALLOWED_ACTIONS = {
     "delegate_research",
     "delegate_coding",
     "discard_patch",
+    "search_files",
     "submit_plan",
     "submit_changes",
     "finish",
@@ -325,6 +326,7 @@ BUDGET: agent_calls_remaining={remaining_calls}, iterations_remaining={max(0, bu
 WERKZEUGE (genau eines waehlen):
 - delegate_research: args={{"task": str, "files": [str]}}. Read-only Recherche/Ursachenanalyse.
 - delegate_coding: args={{"task": str, "files": [str]}}. Erst nach approved Plan erlaubt.
+- search_files: args={{"query": str, "files": [str] (optional, Default: REPO-DATEIEN)}}. Read-only Volltextsuche ueber Dateiinhalte; kostenlos (kein Modell-/API-Call, zaehlt nicht gegen das Agent-Call-Budget).
 - discard_patch: args={{"patch_index": int, "reason": str}}. Verwirft einen unvollstaendigen/duplizierten Patch.
 - submit_plan: args={{"plan": {{"summary": str, "steps": [{{"step": int, "agent": "gemini"|"deepseek", "goal": str, "detail_prompt": str}}], "open_questions": [str]}}}}. HITL-Checkpoint 1.
 - submit_changes: args={{"patch_index": int}}. HITL-Checkpoint 2; schreibt erst nach Freigabe. Bei mehreren offenen Patches ist patch_index Pflicht.
@@ -332,6 +334,8 @@ WERKZEUGE (genau eines waehlen):
 - abort: args={{"reason": str}}. Abbruch.
 
 REGELN:
+- Bei vielen REPO-DATEIEN lieber zuerst search_files nutzen, statt Dateien fuer
+  delegate_research/delegate_coding zu erraten — kostet kein Budget.
 - Vor delegate_coding muss submit_plan vom Menschen freigegeben sein.
 - Wenn ein Patch offen ist (nicht applied, nicht rejected): zuerst submit_changes.
   Kein weiteres delegate_coding, bevor der Mensch diesen Patch freigegeben oder
@@ -474,6 +478,14 @@ def _execute_action(state: AgentState, decision: dict, hitl, *, mock: bool) -> d
             "summary": output.get("summary", ""),
             "findings_count": len(output.get("findings") or []),
         }
+
+    if action == "search_files":
+        query = args.get("query")
+        if not isinstance(query, str) or not query.strip():
+            return {"error": "search_files requires non-empty args.query"}
+        files = args.get("files") or state.repo_files or state.project_files
+        matches = search_project_files(state.project_path, files, query)
+        return {"query": query, "matches": matches, "match_count": len(matches)}
 
     if action == "delegate_coding":
         if not state.plan_approved:

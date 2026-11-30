@@ -205,6 +205,24 @@ def test_mock_mode_includes_zeroed_usage():
     assert result["usage"] == {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
 
 
+def test_coder_system_prompt_forbids_incidental_changes(monkeypatch):
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "fake-key-for-test")
+    captured = {}
+
+    def fake_post_json(url, payload, headers, timeout):
+        captured["payload"] = payload
+        return {"choices": [{"message": {"content": '{"proposed_changes": []}'}}]}
+
+    monkeypatch.setattr(call_deepseek_module, "_post_json", fake_post_json)
+
+    call_deepseek(
+        detail_prompt="x", research_findings=None, project_files=[], project_path="/tmp/p", mock=False
+    )
+
+    system_message = captured["payload"]["messages"][0]["content"]
+    assert "Zeichen-fuer-Zeichen identisch" in system_message
+
+
 def test_orchestrator_json_call_uses_v4_pro_model(monkeypatch):
     monkeypatch.setenv("DEEPSEEK_API_KEY", "fake-key-for-test")
     captured = {}

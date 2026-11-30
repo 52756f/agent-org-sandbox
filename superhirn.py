@@ -43,7 +43,12 @@ from tools.orchestrator import (  # noqa: E402
     synthesize_report,
     validate_plan,
 )
-from tools.pipeline import HitlPending, execute_write, run_research_step  # noqa: E402
+from tools.pipeline import (  # noqa: E402
+    HitlPending,
+    execute_write,
+    run_research_step,
+    scope_drift_note,
+)
 from tools.session_log import write_session_log  # noqa: E402
 
 SKIP_DIRS = {
@@ -199,6 +204,10 @@ def _print_changes(changes: list[dict], project_path: Path) -> None:
                 f"... [Diff gekuerzt, {len(diff) - MAX_DIFF_LINES_PER_FILE} weitere Zeilen]"
             ]
         print("\n".join(f"    {line}" for line in diff) or "    (leere Datei)")
+        if change.get("action") == "modify":
+            note = scope_drift_note(change.get("file"), str(target), change.get("content") or "")
+            if note:
+                print(f"    ! {note}")
     print()
 
 
