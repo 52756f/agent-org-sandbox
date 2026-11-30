@@ -1,4 +1,5 @@
-# Verified model rates, USD per 1M tokens (input / output), as of 2026-11-30.
+# Model rates, USD per 1M tokens (input / output), as of 2026-11-30. Not all
+# verified against a live pricing page — see the per-row notes below.
 # gemini-4-carbon's input/output prices are a promo valid through 2026-11-30;
 # verify the post-promo rate before relying on it for budgeting.
 MODEL_PRICING_PER_1M_USD = {
@@ -7,12 +8,14 @@ MODEL_PRICING_PER_1M_USD = {
     "gemini-4-hydrogen": {"input": 1.50, "output": 7.50},
     "gemini-3.5-flash-lite": {"input": 0.30, "output": 2.50},
     # DeepSeek pricing-page snapshots conflict on these two: deepseek-flash is
-    # consistent across sources, but deepseek-v4-pro has been reported anywhere
-    # from $0.435/$0.87 (permanent price-cut rate) to $1.74/$3.48 (pre-cut rate)
-    # depending on promo timing. Re-verify against
-    # https://api-docs.deepseek.com/quick_start/pricing before relying on these
-    # for strict budget enforcement.
-    "deepseek-v4-pro": {"input": 0.435, "output": 0.87},
+    # consistent across sources ($0.14/$0.28), but deepseek-v4-pro has been
+    # reported anywhere from $0.435/$0.87 (permanent price-cut rate) to
+    # $1.74/$3.48 (pre-cut rate) depending on promo timing. For a budget *cap*
+    # (AUTONOMOUS_MAX_COST_USD) the unsafe error direction is under-pricing —
+    # that lets the cap trip too late — so v4-pro intentionally uses the
+    # higher, pessimistic figure until re-verified against
+    # https://api-docs.deepseek.com/quick_start/pricing.
+    "deepseek-v4-pro": {"input": 1.74, "output": 3.48},
     "deepseek-flash": {"input": 0.14, "output": 0.28},
 }
 
