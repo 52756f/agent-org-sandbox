@@ -39,6 +39,21 @@ def _coding(*args, **kwargs):
     }
 
 
+def _coding_targeting(*files, action="create"):
+    def _fake(*args, **kwargs):
+        return {
+            "output": {
+                "proposed_changes": [{"file": f, "action": action, "content": "x = 2\n"} for f in files],
+                "write_executed": False,
+                "usage": {"prompt_tokens": 20, "completion_tokens": 10, "total_tokens": 30},
+                "model": "coder-model",
+            },
+            "attempts": 1,
+            "verdict": {"pass": True, "message": "ok"},
+        }
+    return _fake
+
+
 def _actions(*items):
     return ScriptedDecisionMaker(list(items))
 
@@ -530,7 +545,12 @@ def test_discard_patch_twice_reports_already_rejected(tmp_path):
     assert result.applied_patches == [1]
 
 
-def test_delegate_coding_blocked_when_file_outside_approved_plan_scope(tmp_path):
+def test_delegate_coding_blocked_when_coder_output_targets_file_outside_plan_scope(monkeypatch, tmp_path):
+    # The model can request narrow args.files and still have the coder propose
+    # a change elsewhere; the guard must judge what was actually proposed, not
+    # what was requested. This also proves the guard isn't bypassable under
+    # --yes (AutoApproveHitl): there's no human in this loop to catch it either.
+    monkeypatch.setattr(runtime, "run_code_step", _coding_targeting("other.py"))
     decisions = [
         {
             "thought": "plan",
@@ -544,11 +564,11 @@ def test_delegate_coding_blocked_when_file_outside_approved_plan_scope(tmp_path)
                 }
             },
         },
-        {"thought": "scope creep", "action": "delegate_coding", "args": {"task": "fix", "files": ["other.py"]}},
+        {"thought": "code", "action": "delegate_coding", "args": {"task": "fix", "files": ["app.py"]}},
         {"thought": "done", "action": "finish", "args": {"report": "blocked", "outcome": "blocked"}},
     ]
 
-    state = _run(tmp_path, decisions)
+    state = _run(tmp_path, decisions, hitl=AutoApproveHitl())
 
     assert state.history[1]["result"]["error"] == "scope_expansion_blocked"
     assert state.history[1]["result"]["files_outside_plan"] == ["other.py"]
@@ -582,7 +602,9 @@ def test_delegate_coding_allowed_within_approved_plan_scope(monkeypatch, tmp_pat
 
 
 def test_resubmitting_plan_with_wider_scope_lifts_the_block(monkeypatch, tmp_path):
-    monkeypatch.setattr(runtime, "run_code_step", _coding)
+    # The coder always proposes other.py: outside the narrow v1 scope (blocked),
+    # inside the widened v2 scope (allowed) — isolates the scope check itself.
+    monkeypatch.setattr(runtime, "run_code_step", _coding_targeting("other.py"))
     decisions = [
         {
             "thought": "plan v1",
@@ -632,7 +654,9 @@ def test_resubmitting_plan_with_wider_scope_lifts_the_block(monkeypatch, tmp_pat
 
 
 def test_plan_scope_is_the_union_of_files_across_all_steps(monkeypatch, tmp_path):
-    monkeypatch.setattr(runtime, "run_code_step", _coding)
+    # Coder output targets b.py, declared only on step 2 — proves the union
+    # across all steps is what's enforced, not just the first step's files.
+    monkeypatch.setattr(runtime, "run_code_step", _coding_targeting("b.py"))
     decisions = [
         {
             "thought": "plan",

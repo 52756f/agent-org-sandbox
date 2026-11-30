@@ -21,6 +21,7 @@ import config
 from tools.call_deepseek import call_deepseek_json
 from tools.context import load_project_context
 from tools.cost_tracker import accumulate
+from tools.path_safety import PathEscapeError, resolve_project_path
 from tools.pipeline import (
     execute_write,
     run_code_step,
@@ -282,6 +283,25 @@ def _pending_patches(state: AgentState) -> list[int]:
     ]
 
 
+def _resolve_for_scope(path: str, project_path: str) -> str:
+    """Normalizes a path for scope comparison (./app.py, src//x.py, an absolute
+    path inside the project, and the plain relative form must all compare
+    equal). Falls back to the raw string on an escaping/invalid path — that
+    case is already rejected separately by verify_code_contract.
+    """
+    try:
+        return resolve_project_path(path, project_path)
+    except (PathEscapeError, TypeError, ValueError):
+        return path
+
+
+def _files_outside_plan_scope(files: list[str], state: AgentState) -> list[str]:
+    if not state.plan_scope_files:
+        return []
+    scope = {_resolve_for_scope(p, state.project_path) for p in state.plan_scope_files}
+    return [f for f in files if _resolve_for_scope(f, state.project_path) not in scope]
+
+
 def _history_digest(state: AgentState) -> str:
     if not state.history:
         return "(noch keine Aktionen)"
@@ -495,17 +515,9 @@ def _execute_action(state: AgentState, decision: dict, hitl, *, mock: bool) -> d
         files = args.get("files") or state.project_files
         if not isinstance(files, list):
             return {"error": "args.files must be a list"}
-        if state.plan_scope_files:
-            outside = [f for f in files if f not in state.plan_scope_files]
-            if outside:
-                return {
-                    "error": "scope_expansion_blocked",
-                    "files_outside_plan": outside,
-                    "hint": (
-                        "call submit_plan again with these files included, or narrow "
-                        "args.files to the approved plan's scope"
-                    ),
-                }
+        # Scope is enforced on what the coder actually proposes to write, not on
+        # args.files (which also carries read-only context like affected tests
+        # per the REGELN below — restricting it would block legitimate reads).
         result = run_code_step(
             task,
             _research_bundle(state),
@@ -518,6 +530,16 @@ def _execute_action(state: AgentState, decision: dict, hitl, *, mock: bool) -> d
         contract_ok, contract_message = verify_code_contract(output, state.project_path)
         _record_usage(state, output, "deepseek", config.DEEPSEEK_CODER_MODEL)
         changes = output.get("proposed_changes") or []
+        outside = _files_outside_plan_scope([c.get("file") for c in changes], state)
+        if outside:
+            return {
+                "error": "scope_expansion_blocked",
+                "files_outside_plan": outside,
+                "hint": (
+                    "call submit_plan again with these files included before the "
+                    "coder can propose changes to them"
+                ),
+            }
         state.patches.append({"task": task, "output": output, "changes": changes})
         return {
             "patch_index": len(state.patches) - 1,
