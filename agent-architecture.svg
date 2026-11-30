@@ -1,0 +1,104 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 1480" font-family="Inter, Arial, sans-serif">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#8a847a"/>
+    </marker>
+    <marker id="arrowDash" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#c98a1c"/>
+    </marker>
+  </defs>
+  <rect width="760" height="1480" fill="#f6f4f0"/>
+
+  <!-- legend -->
+  <g font-size="11" fill="#6b6459">
+    <circle cx="26" cy="24" r="5" fill="#e8603c"/><text x="38" y="28">Trigger/Output</text>
+    <circle cx="170" cy="24" r="5" fill="#6a4fb3"/><text x="182" y="28">Orchestrator</text>
+    <circle cx="300" cy="24" r="5" fill="#1f8a7a"/><text x="312" y="28">Worker-Agent</text>
+    <circle cx="430" cy="24" r="5" fill="#3a8a4a"/><text x="442" y="28">Verifier</text>
+    <circle cx="520" cy="24" r="5" fill="#c98a1c"/><text x="532" y="28">HITL</text>
+    <circle cx="590" cy="24" r="5" fill="#2f9e6e"/><text x="602" y="28">State/Log</text>
+  </g>
+
+  <!-- trigger -->
+  <rect x="230" y="50" width="300" height="42" rx="21" fill="#e8603c"/>
+  <text x="380" y="76" text-anchor="middle" fill="#fff" font-weight="600" font-size="14">/superhirn &lt;prompt&gt;</text>
+  <line x1="380" y1="92" x2="380" y2="126" stroke="#8a847a" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <!-- orchestrator -->
+  <rect x="190" y="130" width="380" height="58" rx="14" fill="#6a4fb3"/>
+  <text x="380" y="164" text-anchor="middle" fill="#fff" font-weight="700" font-size="16">OrchestratorAgent (Claude)</text>
+
+  <!-- state box -->
+  <rect x="600" y="140" width="150" height="38" rx="10" fill="#2f9e6e"/>
+  <text x="675" y="163" text-anchor="middle" fill="#fff" font-size="11" font-family="monospace">sessions/&lt;ts&gt;.json</text>
+  <line x1="600" y1="159" x2="572" y2="159" stroke="#2f9e6e" stroke-width="2" stroke-dasharray="4 3"/>
+
+  <!-- orchestrator tool dock -->
+  <g font-size="10.5" fill="#1d1a17">
+    <rect x="195" y="196" width="112" height="24" rx="6" fill="#fff" stroke="#d8d2c7"/><text x="251" y="212" text-anchor="middle" font-family="monospace">Read/Glob/Grep</text>
+    <rect x="315" y="196" width="80" height="24" rx="6" fill="#fff" stroke="#d8d2c7"/><text x="355" y="212" text-anchor="middle" font-family="monospace">Bash (git)</text>
+    <rect x="403" y="196" width="100" height="24" rx="6" fill="#fff" stroke="#d8d2c7"/><text x="453" y="212" text-anchor="middle" font-family="monospace">call_gemini</text>
+    <rect x="511" y="196" width="112" height="24" rx="6" fill="#fff" stroke="#d8d2c7"/><text x="567" y="212" text-anchor="middle" font-family="monospace">call_deepseek</text>
+  </g>
+  <line x1="380" y1="236" x2="380" y2="268" stroke="#8a847a" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <!-- HITL 1 -->
+  <rect x="140" y="272" width="480" height="64" rx="14" fill="#fdf2de" stroke="#c98a1c" stroke-width="2" stroke-dasharray="6 4"/>
+  <rect x="160" y="282" width="140" height="18" rx="9" fill="#c98a1c"/>
+  <text x="230" y="295" text-anchor="middle" fill="#271c04" font-size="9.5" font-weight="700">HITL · CHECKPOINT 1</text>
+  <text x="380" y="320" text-anchor="middle" font-size="14" font-weight="700" fill="#271c04">Plan-Freigabe</text>
+  <line x1="380" y1="336" x2="380" y2="368" stroke="#8a847a" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <!-- researcher -->
+  <rect x="190" y="372" width="380" height="50" rx="12" fill="#1f8a7a"/>
+  <text x="380" y="402" text-anchor="middle" fill="#fff" font-weight="700" font-size="14.5">ResearcherAgent — Gemini</text>
+  <g font-size="10.5" fill="#1d1a17">
+    <rect x="250" y="430" width="130" height="22" rx="6" fill="#fff" stroke="#d8d2c7"/><text x="315" y="445" text-anchor="middle" font-family="monospace">eigenes Read-Tool</text>
+    <rect x="390" y="430" width="90" height="22" rx="6" fill="#fff" stroke="#d8d2c7"/><text x="435" y="445" text-anchor="middle" font-family="monospace">Websuche</text>
+  </g>
+  <line x1="380" y1="460" x2="380" y2="486" stroke="#8a847a" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <!-- verifier gemini -->
+  <rect x="245" y="490" width="270" height="42" rx="10" fill="#3a8a4a"/>
+  <text x="380" y="516" text-anchor="middle" fill="#fff" font-weight="700" font-size="12.5">GeminiResearchVerifier</text>
+
+  <!-- retry loop gemini -->
+  <path d="M245,511 C 150,511 150,430 245,397" fill="none" stroke="#c98a1c" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#arrowDash)"/>
+  <text x="70" y="460" font-size="9.5" fill="#c98a1c">FAIL 1× retry</text>
+  <text x="40" y="474" font-size="9.5" fill="#c98a1c">FAIL 2× → Human</text>
+
+  <line x1="380" y1="532" x2="380" y2="562" stroke="#8a847a" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <!-- coder -->
+  <rect x="190" y="566" width="380" height="50" rx="12" fill="#1f8a7a"/>
+  <text x="380" y="596" text-anchor="middle" fill="#fff" font-weight="700" font-size="14.5">CoderAgent — DeepSeek</text>
+  <g font-size="10.5" fill="#1d1a17">
+    <rect x="220" y="624" width="130" height="22" rx="6" fill="#fff" stroke="#d8d2c7"/><text x="285" y="639" text-anchor="middle" font-family="monospace">eigenes Read-Tool</text>
+    <rect x="360" y="624" width="95" height="22" rx="6" fill="#fdf2de" stroke="#c98a1c"/><text x="407" y="639" text-anchor="middle" font-family="monospace" fill="#8a5a08">Write-Tool ⚠</text>
+    <rect x="465" y="624" width="95" height="22" rx="6" fill="#fdf2de" stroke="#c98a1c"/><text x="512" y="639" text-anchor="middle" font-family="monospace" fill="#8a5a08">Git-Commit ⚠</text>
+  </g>
+  <line x1="380" y1="654" x2="380" y2="680" stroke="#8a847a" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <!-- verifier deepseek -->
+  <rect x="235" y="684" width="290" height="42" rx="10" fill="#3a8a4a"/>
+  <text x="380" y="710" text-anchor="middle" fill="#fff" font-weight="700" font-size="12.5">DeepSeekCoderVerifier</text>
+
+  <path d="M235,705 C 140,705 140,624 235,591" fill="none" stroke="#c98a1c" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#arrowDash)"/>
+  <text x="55" y="655" font-size="9.5" fill="#c98a1c">FAIL 1× retry</text>
+  <text x="30" y="669" font-size="9.5" fill="#c98a1c">FAIL 2× → Human</text>
+
+  <line x1="380" y1="726" x2="380" y2="756" stroke="#8a847a" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <!-- HITL 2 -->
+  <rect x="140" y="760" width="480" height="64" rx="14" fill="#fdf2de" stroke="#c98a1c" stroke-width="2" stroke-dasharray="6 4"/>
+  <rect x="160" y="770" width="140" height="18" rx="9" fill="#c98a1c"/>
+  <text x="230" y="783" text-anchor="middle" fill="#271c04" font-size="9.5" font-weight="700">HITL · CHECKPOINT 2</text>
+  <text x="380" y="808" text-anchor="middle" font-size="13.5" font-weight="700" fill="#271c04">Write-Freigabe (exakter Diff)</text>
+  <line x1="380" y1="824" x2="380" y2="856" stroke="#8a847a" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <!-- output -->
+  <rect x="150" y="860" width="460" height="50" rx="25" fill="#e8603c"/>
+  <text x="380" y="890" text-anchor="middle" fill="#fff" font-weight="700" font-size="14">Audit-Report + Fixes / Neues Projekt</text>
+
+  <text x="380" y="950" text-anchor="middle" font-size="10.5" fill="#6b6459">Superhirn · AGENT_ARCH.md · generiert von vibe-agent</text>
+</svg>
