@@ -5,3 +5,4 @@ sessions/*
 !sessions/.gitkeep
 /run_gogin_audit.py
 .env
+.worktrees/
