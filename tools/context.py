@@ -57,6 +57,45 @@ def load_project_context(
     return context
 
 
+def search_project_files(
+    project_path: str,
+    files: list[str],
+    query: str,
+    max_results: int = 20,
+) -> list[dict]:
+    """Case-insensitive substring search across the given files, so the
+    autonomous orchestrator can locate relevant files instead of guessing from
+    a flat path list. Read-only and free — makes no model/API call, so it is
+    never counted against the agent-call budget.
+    """
+    needle = query.lower()
+    matches: list[dict] = []
+
+    for requested in files:
+        if len(matches) >= max_results:
+            break
+        try:
+            target = resolve_project_path(requested, project_path)
+        except (PathEscapeError, TypeError, ValueError):
+            continue
+
+        path = Path(target)
+        if not path.is_file():
+            continue
+        try:
+            text = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+
+        for line_number, line in enumerate(text.splitlines(), start=1):
+            if needle in line.lower():
+                matches.append({"file": requested, "line": line_number, "snippet": line})
+                if len(matches) >= max_results:
+                    break
+
+    return matches
+
+
 def format_context(context: dict[str, str]) -> str:
     if not context:
         return "(keine Dateiinhalte geladen)"

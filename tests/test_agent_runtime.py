@@ -467,3 +467,33 @@ def test_discard_patch_twice_reports_already_rejected(tmp_path):
 
     assert result.history[1]["result"]["error"] == "patch_already_rejected"
     assert result.applied_patches == [1]
+
+
+def test_search_files_finds_matches_without_touching_agent_call_budget(tmp_path):
+    # max_agent_calls=1 would stop after a single delegate_research/delegate_coding call;
+    # two search_files calls must not trip it, since neither is a delegation.
+    decisions = [
+        {"thought": "look1", "action": "search_files", "args": {"query": "x ="}},
+        {"thought": "look2", "action": "search_files", "args": {"query": "def"}},
+        {"thought": "done", "action": "finish", "args": {"report": "ok", "outcome": "solved"}},
+    ]
+
+    state = _run(
+        tmp_path,
+        decisions,
+        budget=Budget(max_agent_calls=1, max_iterations=10, max_identical_actions=10),
+    )
+
+    assert state.status == "done"
+    assert state.history[0]["result"]["match_count"] == 1
+
+
+def test_search_files_requires_non_empty_query(tmp_path):
+    decisions = [
+        {"thought": "bad", "action": "search_files", "args": {}},
+        {"thought": "done", "action": "finish", "args": {"report": "ok", "outcome": "solved"}},
+    ]
+
+    state = _run(tmp_path, decisions)
+
+    assert "query" in state.history[0]["result"]["error"]
