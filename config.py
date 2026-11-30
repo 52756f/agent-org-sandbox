@@ -71,3 +71,6 @@ GEMINI_TIMEOUT = 180  # seconds — high-thinking Pro models can be slow on larg
 DEEPSEEK_TIMEOUT = 300  # seconds — full-file output for large files takes minutes
 
 VERIFIER_PASS_THRESHOLD = 4  # Contract, Spec, Quality, Consistency — all must pass
+
+SCOPE_DRIFT_WARN_RATIO = float(os.environ.get("SUPERHIRN_SCOPE_DRIFT_WARN_RATIO", "0.5"))
+SCOPE_DRIFT_MIN_LINES = int(os.environ.get("SUPERHIRN_SCOPE_DRIFT_MIN_LINES", "5"))
