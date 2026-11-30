@@ -528,3 +528,183 @@ def test_discard_patch_twice_reports_already_rejected(tmp_path):
 
     assert result.history[1]["result"]["error"] == "patch_already_rejected"
     assert result.applied_patches == [1]
+
+
+def test_delegate_coding_blocked_when_file_outside_approved_plan_scope(tmp_path):
+    decisions = [
+        {
+            "thought": "plan",
+            "action": "submit_plan",
+            "args": {
+                "plan": {
+                    "summary": "fix app.py only",
+                    "steps": [
+                        {"step": 1, "agent": "deepseek", "goal": "fix", "detail_prompt": "f", "files": ["app.py"]},
+                    ],
+                }
+            },
+        },
+        {"thought": "scope creep", "action": "delegate_coding", "args": {"task": "fix", "files": ["other.py"]}},
+        {"thought": "done", "action": "finish", "args": {"report": "blocked", "outcome": "blocked"}},
+    ]
+
+    state = _run(tmp_path, decisions)
+
+    assert state.history[1]["result"]["error"] == "scope_expansion_blocked"
+    assert state.history[1]["result"]["files_outside_plan"] == ["other.py"]
+    assert state.patches == []
+
+
+def test_delegate_coding_allowed_within_approved_plan_scope(monkeypatch, tmp_path):
+    monkeypatch.setattr(runtime, "run_code_step", _coding)
+    decisions = [
+        {
+            "thought": "plan",
+            "action": "submit_plan",
+            "args": {
+                "plan": {
+                    "summary": "fix app.py",
+                    "steps": [
+                        {"step": 1, "agent": "deepseek", "goal": "fix", "detail_prompt": "f", "files": ["app.py"]},
+                    ],
+                }
+            },
+        },
+        {"thought": "code", "action": "delegate_coding", "args": {"task": "fix", "files": ["app.py"]}},
+        {"thought": "write", "action": "submit_changes", "args": {}},
+        {"thought": "done", "action": "finish", "args": {"report": "ok", "outcome": "solved"}},
+    ]
+
+    state = _run(tmp_path, decisions)
+
+    assert "error" not in state.history[1]["result"]
+    assert state.applied_patches == [0]
+
+
+def test_resubmitting_plan_with_wider_scope_lifts_the_block(monkeypatch, tmp_path):
+    monkeypatch.setattr(runtime, "run_code_step", _coding)
+    decisions = [
+        {
+            "thought": "plan v1",
+            "action": "submit_plan",
+            "args": {
+                "plan": {
+                    "summary": "fix app.py only",
+                    "steps": [
+                        {"step": 1, "agent": "deepseek", "goal": "fix", "detail_prompt": "f", "files": ["app.py"]},
+                    ],
+                }
+            },
+        },
+        {
+            "thought": "scope creep",
+            "action": "delegate_coding",
+            "args": {"task": "fix", "files": ["app.py", "other.py"]},
+        },
+        {
+            "thought": "plan v2",
+            "action": "submit_plan",
+            "args": {
+                "plan": {
+                    "summary": "fix app.py and other.py",
+                    "steps": [
+                        {
+                            "step": 1,
+                            "agent": "deepseek",
+                            "goal": "fix",
+                            "detail_prompt": "f",
+                            "files": ["app.py", "other.py"],
+                        },
+                    ],
+                }
+            },
+        },
+        {"thought": "code", "action": "delegate_coding", "args": {"task": "fix", "files": ["app.py", "other.py"]}},
+        {"thought": "write", "action": "submit_changes", "args": {}},
+        {"thought": "done", "action": "finish", "args": {"report": "ok", "outcome": "solved"}},
+    ]
+
+    state = _run(tmp_path, decisions)
+
+    assert state.history[1]["result"]["error"] == "scope_expansion_blocked"
+    assert "error" not in state.history[3]["result"]
+    assert state.applied_patches == [0]
+
+
+def test_plan_scope_is_the_union_of_files_across_all_steps(monkeypatch, tmp_path):
+    monkeypatch.setattr(runtime, "run_code_step", _coding)
+    decisions = [
+        {
+            "thought": "plan",
+            "action": "submit_plan",
+            "args": {
+                "plan": {
+                    "summary": "two steps, one without declared files",
+                    "steps": [
+                        {"step": 1, "agent": "gemini", "goal": "research", "detail_prompt": "r"},
+                        {
+                            "step": 2,
+                            "agent": "deepseek",
+                            "goal": "fix",
+                            "detail_prompt": "f",
+                            "files": ["a.py", "b.py"],
+                        },
+                    ],
+                }
+            },
+        },
+        {"thought": "code", "action": "delegate_coding", "args": {"task": "fix", "files": ["b.py"]}},
+        {"thought": "done", "action": "finish", "args": {"report": "ok", "outcome": "solved"}},
+    ]
+
+    state = _run(tmp_path, decisions)
+
+    assert "error" not in state.history[1]["result"]
+
+
+def test_delegate_research_is_not_restricted_by_plan_scope(monkeypatch, tmp_path):
+    monkeypatch.setattr(runtime, "run_research_step", _research)
+    decisions = [
+        {
+            "thought": "plan",
+            "action": "submit_plan",
+            "args": {
+                "plan": {
+                    "summary": "fix app.py only",
+                    "steps": [
+                        {"step": 1, "agent": "deepseek", "goal": "fix", "detail_prompt": "f", "files": ["app.py"]},
+                    ],
+                }
+            },
+        },
+        {
+            "thought": "look elsewhere",
+            "action": "delegate_research",
+            "args": {"task": "investigate", "files": ["unrelated.py"]},
+        },
+        {"thought": "done", "action": "finish", "args": {"report": "ok", "outcome": "solved"}},
+    ]
+
+    state = _run(tmp_path, decisions)
+
+    assert "error" not in state.history[1]["result"]
+
+
+def test_resumed_session_without_plan_scope_files_leaves_guard_inactive(tmp_path):
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "app.py").write_text("x = 1\n")
+    state = runtime.AgentState.from_dict(
+        {
+            "user_prompt": "fix",
+            "task_type": "audit",
+            "project_path": str(project),
+            "project_files": ["app.py"],
+            "plan": {"summary": "p", "steps": [{"step": 1, "agent": "deepseek", "goal": "fix"}]},
+            "plan_approved": True,
+            # no "plan_scope_files" key at all — simulates a session JSON from before this plan
+        },
+        {"app.py": "x = 1\n"},
+    )
+
+    assert state.plan_scope_files == []

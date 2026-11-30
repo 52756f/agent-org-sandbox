@@ -81,6 +81,7 @@ class AgentState:
     plan_approved: bool = False
     plan_feedback: str = ""
     plan_rejections: int = 0
+    plan_scope_files: list[str] = field(default_factory=list)
     research: list[dict] = field(default_factory=list)
     patches: list[dict] = field(default_factory=list)
     applied_patches: list[int] = field(default_factory=list)
@@ -108,6 +109,7 @@ class AgentState:
             "plan_approved": self.plan_approved,
             "plan_feedback": self.plan_feedback,
             "plan_rejections": self.plan_rejections,
+            "plan_scope_files": self.plan_scope_files,
             "research": self.research,
             "patches": [{"task": p["task"], "changes": p["changes"]} for p in self.patches],
             "applied_patches": self.applied_patches,
@@ -142,6 +144,7 @@ class AgentState:
         state.plan_approved = bool(data.get("plan_approved"))
         state.plan_feedback = data.get("plan_feedback", "")
         state.plan_rejections = int(data.get("plan_rejections") or 0)
+        state.plan_scope_files = list(data.get("plan_scope_files") or [])
         state.research = list(data.get("research") or [])
         state.patches = [
             {"task": patch.get("task", ""), "changes": list(patch.get("changes") or [])}
@@ -327,7 +330,7 @@ WERKZEUGE (genau eines waehlen):
 - delegate_research: args={{"task": str, "files": [str]}}. Read-only Recherche/Ursachenanalyse.
 - delegate_coding: args={{"task": str, "files": [str]}}. Erst nach approved Plan erlaubt.
 - discard_patch: args={{"patch_index": int, "reason": str}}. Verwirft einen unvollstaendigen/duplizierten Patch.
-- submit_plan: args={{"plan": {{"summary": str, "steps": [{{"step": int, "agent": "gemini"|"deepseek", "goal": str, "detail_prompt": str}}], "open_questions": [str]}}}}. HITL-Checkpoint 1.
+- submit_plan: args={{"plan": {{"summary": str, "steps": [{{"step": int, "agent": "gemini"|"deepseek", "goal": str, "detail_prompt": str, "files": [str]}}], "open_questions": [str]}}}}. HITL-Checkpoint 1. Die "files" pro Schritt legen den Schreib-Scope fest: delegate_coding darf danach nur noch Dateien aus dieser Menge anfassen.
 - submit_changes: args={{"patch_index": int}}. HITL-Checkpoint 2; schreibt erst nach Freigabe. Bei mehreren offenen Patches ist patch_index Pflicht.
 - finish: args={{"report": str, "outcome": "solved"|"partial"|"blocked"}}. Abschluss.
 - abort: args={{"reason": str}}. Abbruch.
@@ -492,6 +495,17 @@ def _execute_action(state: AgentState, decision: dict, hitl, *, mock: bool) -> d
         files = args.get("files") or state.project_files
         if not isinstance(files, list):
             return {"error": "args.files must be a list"}
+        if state.plan_scope_files:
+            outside = [f for f in files if f not in state.plan_scope_files]
+            if outside:
+                return {
+                    "error": "scope_expansion_blocked",
+                    "files_outside_plan": outside,
+                    "hint": (
+                        "call submit_plan again with these files included, or narrow "
+                        "args.files to the approved plan's scope"
+                    ),
+                }
         result = run_code_step(
             task,
             _research_bundle(state),
@@ -555,6 +569,12 @@ def _execute_action(state: AgentState, decision: dict, hitl, *, mock: bool) -> d
             state.plan = final_plan
             state.plan_approved = True
             state.plan_feedback = ""
+            scope: list[str] = []
+            for step in final_plan.get("steps") or []:
+                for path in step.get("files") or []:
+                    if path not in scope:
+                        scope.append(path)
+            state.plan_scope_files = scope
             return {"plan_approved": True, "plan": final_plan}
         state.plan_rejections += 1
         state.plan_feedback = decision_hitl.feedback or "Plan abgelehnt."
