@@ -78,11 +78,19 @@ def call_gemini(
         "generationConfig": {"temperature": 0, "responseMimeType": "application/json"},
     }
 
-    response = call_with_backoff(
-        lambda: _post_json(
-            url, payload, {"Content-Type": "application/json"}, timeout=config.GEMINI_TIMEOUT
+    try:
+        response = call_with_backoff(
+            lambda: _post_json(
+                url, payload, {"Content-Type": "application/json"}, timeout=config.GEMINI_TIMEOUT
+            )
         )
-    )
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            raise ValueError(
+                f"Gemini model {model!r} is not available (retired or unknown). "
+                "Set GOOGLE_MODEL to a supported model such as 'gemini-pro-latest'."
+            ) from e
+        raise
 
     try:
         candidate = response["candidates"][0]

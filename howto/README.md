@@ -49,7 +49,7 @@ Steht ein `export` *nach* diesem Block, wird er von jedem nicht-interaktiven She
    ```bash
    export GOOGLE_API_KEY="..."
    export DEEPSEEK_API_KEY="..."
-   export GOOGLE_MODEL="gemini-2.5-pro"   # optional — Code hat diesen Default
+export GOOGLE_MODEL="gemini-pro-latest"   # optional — Code hat diesen Default
    ```
 3. In `~/.bashrc` **vor** dem `case $- in ... return;; esac`-Block einfügen:
    ```bash
@@ -87,7 +87,7 @@ pip3 install --break-system-packages pytest   # oder: venv anlegen und dort inst
 python3 -m pytest -q
 ```
 
-Sollte `71 passed` zeigen (Stand: DeepSeek-Delegations-Fix). Läuft komplett ohne
+Sollte `72 passed` zeigen (Stand: DeepSeek-Delegations-Fix). Läuft komplett ohne
 echte API-Keys — alle Tests arbeiten mit Mocks.
 
 ## 7. Erster echter Lauf

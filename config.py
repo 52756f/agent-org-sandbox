@@ -1,6 +1,6 @@
 import os
 
-GOOGLE_MODEL = os.environ.get("GOOGLE_MODEL", "gemini-2.5-pro")
+GOOGLE_MODEL = os.environ.get("GOOGLE_MODEL", "gemini-pro-latest")
 DEEPSEEK_MODEL = os.environ.get("DEEPSEEK_MODEL", "deepseek-v4-pro")
 DEEPSEEK_MAX_TOKENS = int(os.environ.get("DEEPSEEK_MAX_TOKENS", "16384"))
 

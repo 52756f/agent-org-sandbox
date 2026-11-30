@@ -84,6 +84,18 @@ def test_real_mode_raises_on_malformed_model_output(monkeypatch):
         )
 
 
+def test_real_mode_404_explains_retired_model_and_suggests_alias(monkeypatch):
+    monkeypatch.setenv("GOOGLE_API_KEY", "fake-key-for-test")
+
+    def fake_post_json(url, payload, headers, timeout):
+        raise urllib.error.HTTPError(url, 404, "NOT_FOUND", {}, None)
+
+    monkeypatch.setattr(call_gemini_module, "_post_json", fake_post_json)
+
+    with pytest.raises(ValueError, match="gemini-pro-latest"):
+        call_gemini(detail_prompt="x", project_files=[], task_type="audit", mock=False)
+
+
 def test_real_mode_retries_transient_network_error_then_succeeds(monkeypatch):
     monkeypatch.setenv("GOOGLE_API_KEY", "fake-key-for-test")
     monkeypatch.setattr("time.sleep", lambda s: None)

@@ -424,7 +424,7 @@ superhirn/
 
 ```python
 # config.py
-GOOGLE_MODEL = os.environ.get("GOOGLE_MODEL", "gemini-2.5-pro")  # env var already in use
+GOOGLE_MODEL = os.environ.get("GOOGLE_MODEL", "gemini-pro-latest")  # env var already in use
 DEEPSEEK_MODEL = os.environ.get("DEEPSEEK_MODEL", "deepseek-v4-pro")
 MAX_RETRIES = 1                     # retry once, then HITL
 GEMINI_TIMEOUT = 60                 # seconds
