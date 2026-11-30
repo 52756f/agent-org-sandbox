@@ -1,0 +1,780 @@
+#!/usr/bin/env python3
+"""Superhirn CLI — DeepSeek v4 Pro orchestrator, DeepSeek Flash coder, Gemini researcher.
+
+DeepSeek v4 Pro is the top-level reasoning layer. ``--mode autonomous`` gives
+it an iterative tool loop (research, coding, plan approval, write approval,
+finish); ``--mode pipeline`` keeps the older fixed Research→Code sequence as
+a fallback.
+
+Usage:
+    python3 superhirn.py "Audit das Projekt auf SQL-Injection" --path /srv/app --mode autonomous
+    python3 superhirn.py "Baue ein CLI-Tool" --task new_project --mode autonomous
+
+HITL stays mandatory unless ``--yes`` is passed explicitly.
+"""
+
+import argparse
+import difflib
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(REPO_ROOT))
+
+import config  # noqa: E402
+from tools.agent_runtime import (  # noqa: E402
+    AgentState,
+    AutoApproveHitl,
+    Budget as AgentBudget,
+    HitlDecision,
+    run_autonomous,
+    validate_agent_plan,
+)
+from tools.context import load_project_context  # noqa: E402
+from tools.cost_tracker import accumulate  # noqa: E402
+from tools.orchestrator import (  # noqa: E402
+    create_plan,
+    run_plan,
+    synthesize_report,
+    validate_plan,
+)
+from tools.pipeline import HitlPending, execute_write, run_research_step  # noqa: E402
+from tools.session_log import write_session_log  # noqa: E402
+
+SKIP_DIRS = {
+    ".git",
+    "node_modules",
+    "__pycache__",
+    ".venv",
+    "venv",
+    "dist",
+    "build",
+    ".pytest_cache",
+    ".mypy_cache",
+}
+MAX_DISCOVERED_FILES = 200
+MAX_DISCOVERED_FILE_BYTES = 200_000
+MAX_DIFF_LINES_PER_FILE = 80
+
+
+def _detect_task(prompt: str) -> str:
+    if re.search(
+        r"\b(neues? projekt|new project|scaffold|erstelle ein projekt|baue ein projekt)\b",
+        prompt,
+        re.IGNORECASE,
+    ):
+        return "new_project"
+    return "audit"
+
+
+def _discover_files(project_path: Path) -> list[str]:
+    """Best-effort file list when --files is omitted. Workers still get the
+    contents through tools/context.py; this only decides what to send."""
+    try:
+        result = subprocess.run(
+            ["git", "-C", str(project_path), "ls-files", "-z"],
+            capture_output=True,
+            check=True,
+            timeout=10,
+        )
+        candidates = [p for p in result.stdout.decode("utf-8", "replace").split("\0") if p]
+    except (OSError, subprocess.SubprocessError):
+        candidates = []
+        for path in project_path.rglob("*"):
+            if any(part in SKIP_DIRS for part in path.parts):
+                continue
+            if path.is_file():
+                candidates.append(str(path.relative_to(project_path)))
+
+    files = []
+    for rel in candidates:
+        path = project_path / rel
+        try:
+            if path.is_file() and path.stat().st_size <= MAX_DISCOVERED_FILE_BYTES:
+                files.append(rel)
+        except OSError:
+            continue
+        if len(files) >= MAX_DISCOVERED_FILES:
+            break
+    return files
+
+
+def _print_plan(plan: dict) -> None:
+    print("\n" + "=" * 72)
+    print("HITL CHECKPOINT 1 — PLAN")
+    print("=" * 72)
+    print(f"Zusammenfassung: {plan.get('summary', '')}\n")
+    for step in plan.get("steps", []):
+        files = ", ".join(step.get("files") or []) or "(keine)"
+        prompt = str(step.get("detail_prompt") or "")
+        print(
+            f"[{step.get('step')}] {step.get('agent')}: {step.get('goal', '')}\n"
+            f"    Dateien: {files}\n"
+            f"    Prompt: {prompt[:400]}"
+        )
+        if len(prompt) > 400:
+            print("    ...")
+    print()
+
+
+def _edit_plan(plan: dict) -> dict:
+    editor = os.environ.get("VISUAL") or os.environ.get("EDITOR") or "vi"
+    fd, path = tempfile.mkstemp(prefix="superhirn-plan-", suffix=".json")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(plan, handle, indent=2, ensure_ascii=False)
+        subprocess.run([editor, path], check=False)
+        edited = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        print(f"Plan-Edit fehlgeschlagen ({e}) — unveraendert.")
+        return plan
+    finally:
+        try:
+            Path(path).unlink()
+        except OSError:
+            pass
+
+    ok, message = validate_plan(edited)
+    if not ok:
+        print(f"Editierter Plan ungueltig: {message} — unveraendert.")
+        return plan
+    return edited
+
+
+def _approve_plan(plan: dict) -> tuple[dict, bool]:
+    while True:
+        try:
+            answer = input("Plan freigeben? [y]es/[n]o/[e]dit: ").strip().lower()
+        except EOFError:
+            return plan, False
+        if answer in ("y", "yes"):
+            return plan, True
+        if answer in ("n", "no", ""):
+            return plan, False
+        if answer in ("e", "edit"):
+            plan = _edit_plan(plan)
+            _print_plan(plan)
+
+
+def _target_path(change: dict, project_path: Path) -> Path:
+    path = Path(change["file"])
+    return path if path.is_absolute() else project_path / path
+
+
+def _print_changes(changes: list[dict], project_path: Path) -> None:
+    print("\n" + "=" * 72)
+    print("HITL CHECKPOINT 2 — WRITE")
+    print("=" * 72)
+    for index, change in enumerate(changes, start=1):
+        print(f"[{index}] {change.get('action')}: {change.get('file')}")
+        if change.get("action") == "delete":
+            continue
+        target = _target_path(change, project_path)
+        try:
+            target = target.resolve()
+            display = str(target.relative_to(project_path))
+        except (OSError, ValueError):
+            print("    ! Pfad ausserhalb des Projekt-Roots — kein Diff gelesen.")
+            continue
+        try:
+            old = target.read_text(encoding="utf-8") if target.is_file() else ""
+        except (OSError, UnicodeDecodeError):
+            old = ""
+        diff = list(
+            difflib.unified_diff(
+                old.splitlines(),
+                (change.get("content") or "").splitlines(),
+                fromfile=f"a/{display}",
+                tofile=f"b/{display}",
+                lineterm="",
+            )
+        )
+        if len(diff) > MAX_DIFF_LINES_PER_FILE:
+            diff = diff[:MAX_DIFF_LINES_PER_FILE] + [
+                f"... [Diff gekuerzt, {len(diff) - MAX_DIFF_LINES_PER_FILE} weitere Zeilen]"
+            ]
+        print("\n".join(f"    {line}" for line in diff) or "    (leere Datei)")
+    print()
+
+
+def _parse_indices(text: str, count: int) -> list[int] | None:
+    indices = []
+    for part in re.split(r"[,\s]+", text.strip()):
+        if not part:
+            continue
+        if not part.isdigit():
+            return None
+        index = int(part)
+        if not 1 <= index <= count:
+            return None
+        indices.append(index - 1)
+    return sorted(set(indices))
+
+
+def _approve_write(changes: list[dict], project_path: Path) -> list[dict] | None:
+    if not changes:
+        print("Keine Aenderungen vorgeschlagen.")
+        return []
+    _print_changes(changes, project_path)
+    while True:
+        try:
+            answer = input(
+                "Write freigeben? [y]es / [n]o / [o]nly 1,2 / [e]xclude 1,2: "
+            ).strip().lower()
+        except EOFError:
+            return None
+        if answer in ("y", "yes"):
+            return changes
+        if answer in ("n", "no", ""):
+            return None
+        if answer.startswith(("only", "o ")) or answer.startswith("o"):
+            payload = answer[4:].strip() if answer.startswith("only") else answer[1:].strip()
+            indices = _parse_indices(payload, len(changes))
+            if indices:
+                return [changes[i] for i in indices]
+        if answer.startswith("exclude") or answer.startswith("e"):
+            payload = answer[7:].strip() if answer.startswith("exclude") else answer[1:].strip()
+            indices = _parse_indices(payload, len(changes))
+            if indices is not None:
+                excluded = set(indices)
+                return [change for i, change in enumerate(changes) if i not in excluded]
+        print("Ungueltige Eingabe.")
+
+
+def _edit_agent_plan(plan: dict) -> dict:
+    editor = os.environ.get("VISUAL") or os.environ.get("EDITOR") or "vi"
+    fd, path = tempfile.mkstemp(prefix="superhirn-agent-plan-", suffix=".json")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(plan, handle, indent=2, ensure_ascii=False)
+        subprocess.run([editor, path], check=False)
+        edited = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        print(f"Plan-Edit fehlgeschlagen ({e}) — unveraendert.")
+        return plan
+    finally:
+        try:
+            Path(path).unlink()
+        except OSError:
+            pass
+
+    ok, message = validate_agent_plan(edited)
+    if not ok:
+        print(f"Editierter Plan ungueltig: {message} — unveraendert.")
+        return plan
+    return edited
+
+
+class CliHitl:
+    """Interactive HITL callbacks for the autonomous runtime."""
+
+    def __init__(self, project_path: Path, auto_approve: bool = False):
+        self.project_path = project_path
+        self.auto_approve = auto_approve
+
+    def plan(self, plan: dict, state) -> HitlDecision:
+        _print_plan(plan)
+        if self.auto_approve:
+            return HitlDecision(approved=True)
+        while True:
+            try:
+                answer = input("Plan freigeben? [y]es/[n]o/[e]dit: ").strip().lower()
+            except EOFError:
+                return HitlDecision(False, "Keine Eingabe (EOF).")
+            if answer in ("y", "yes"):
+                return HitlDecision(approved=True)
+            if answer in ("e", "edit"):
+                plan = _edit_agent_plan(plan)
+                _print_plan(plan)
+                continue
+            if answer in ("n", "no", ""):
+                try:
+                    feedback = input("Feedback fuer den Orchestrator: ").strip()
+                except EOFError:
+                    feedback = ""
+                return HitlDecision(False, feedback or "Plan abgelehnt.")
+
+    def write(self, changes: list[dict], state) -> HitlDecision:
+        selected = _approve_write(changes, self.project_path)
+        if selected is None:
+            try:
+                feedback = input("Feedback fuer den Orchestrator: ").strip()
+            except EOFError:
+                feedback = ""
+            return HitlDecision(False, feedback or "Write abgelehnt.")
+        return HitlDecision(True, selected_changes=selected)
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("prompt", nargs="*", help="Auftrag (Audit oder neues Projekt)")
+    parser.add_argument("--path", default=".", help="Projekt-Root (Default: cwd)")
+    parser.add_argument("--task", choices=["audit", "new_project"], default=None)
+    parser.add_argument(
+        "--mode",
+        choices=["pipeline", "autonomous"],
+        default="pipeline",
+        help="pipeline = fester Ablauf; autonomous = iterativer DeepSeek-Orchestrator",
+    )
+    parser.add_argument("--files", nargs="*", default=None, help="Explizite Projektdateien")
+    parser.add_argument("--sessions", default=str(REPO_ROOT / "sessions"))
+    parser.add_argument(
+        "--resume-session",
+        default=None,
+        help="Session-JSON laden und autonomen Lauf dort fortsetzen",
+    )
+    parser.add_argument(
+        "--feedback",
+        default=None,
+        help="Menschliches Feedback beim Resume in den Orchestrator-Zustand geben",
+    )
+    parser.add_argument("--mock", action="store_true", help="Keine API-Calls")
+    parser.add_argument("--yes", action="store_true", help="HITL-Checkpoints automatisch freigeben")
+    parser.add_argument(
+        "--diagnose-first",
+        action="store_true",
+        help="Erst Gemini-Ursachenanalyse zeigen, dann den Reparaturplan erstellen",
+    )
+    parser.add_argument("--plan-only", action="store_true", help="Nur Plan erzeugen")
+    parser.add_argument("--no-report", action="store_true", help="Report-Call sparen")
+    parser.add_argument("--orchestrator-model", default=None)
+    parser.add_argument("--coder-model", default=None)
+    parser.add_argument("--max-agent-calls", type=int, default=None)
+    parser.add_argument("--max-iterations", type=int, default=None)
+    parser.add_argument("--max-cost", type=float, default=None)
+    return parser
+
+
+def _run_autonomous_cli(
+    args,
+    user_prompt: str,
+    task_type: str,
+    project_path: Path,
+    project_files: list[str],
+    project_context: dict[str, str],
+    models: dict[str, str],
+    resume_state: AgentState | None = None,
+) -> int:
+    repo_files = _discover_files(project_path)
+    budget = AgentBudget(
+        max_iterations=args.max_iterations or config.AUTONOMOUS_MAX_ITERATIONS,
+        max_agent_calls=args.max_agent_calls or config.AUTONOMOUS_MAX_AGENT_CALLS,
+        max_cost_usd=(
+            args.max_cost
+            if args.max_cost is not None
+            else config.AUTONOMOUS_MAX_COST_USD
+        ),
+        max_runtime_seconds=config.AUTONOMOUS_MAX_RUNTIME_SECONDS,
+        max_identical_actions=config.AUTONOMOUS_MAX_IDENTICAL_ACTIONS,
+        max_plan_rejections=config.AUTONOMOUS_MAX_PLAN_REJECTIONS,
+    )
+    hitl = AutoApproveHitl() if args.yes else CliHitl(project_path)
+
+    def observer(entry: dict, state) -> None:
+        action = entry.get("action")
+        result = entry.get("result") or {}
+        print(f"\n[{entry['iteration']}] {action}: {entry.get('thought', '')}")
+        if action == "delegate_research":
+            print(
+                f"    Research #{result.get('research_index')}: "
+                f"{str(result.get('summary', ''))[:600]}"
+            )
+        elif action == "delegate_coding":
+            print(
+                f"    Code #{result.get('patch_index')}: "
+                f"{len(result.get('files') or [])} Datei(en)"
+            )
+        elif action == "submit_plan":
+            if args.yes:
+                _print_plan(entry.get("args", {}).get("plan") or {})
+            print(f"    Plan: {'APPROVED' if result.get('plan_approved') else 'REJECTED'}")
+        elif action == "discard_patch":
+            print(
+                f"    Discard: P{result.get('discarded')} "
+                f"pending={result.get('pending')}"
+            )
+        elif action == "submit_changes":
+            written = result.get("written") or []
+            print(f"    Write: {len(written)} Datei(en) {result.get('feedback', '')}")
+        elif action == "finish":
+            print(f"    Finish: {result.get('outcome')}")
+        elif action == "abort":
+            print(f"    Abort: {result.get('reason')}")
+        elif result.get("error"):
+            print(f"    Fehler: {result['error']}")
+
+    state = run_autonomous(
+        user_prompt=user_prompt,
+        task_type=task_type,
+        project_path=str(project_path),
+        project_files=project_files,
+        project_context=project_context,
+        hitl=hitl,
+        repo_files=repo_files,
+        mock=args.mock,
+        budget=budget,
+        stop_after_plan=args.plan_only,
+        observer=observer,
+        initial_state=resume_state,
+    )
+
+    print("\n" + "=" * 72)
+    print(f"AUTONOMER LAUF: status={state.status} outcome={state.outcome or '-'}")
+    print("=" * 72)
+    if state.final_report:
+        print(state.final_report)
+    if state.abort_reason:
+        print(f"Abbruchgrund: {state.abort_reason}")
+    if state.applied_files:
+        print("Geschrieben:")
+        for path in state.applied_files:
+            print(f"  - {path}")
+    usage = state.usage()
+    print(
+        f"\nKosten (geschaetzt): ${usage['estimated_cost_usd']:.4f} | "
+        f"Tokens: {usage['total_tokens']} "
+        f"(prompt {usage['prompt_tokens']}, completion {usage['completion_tokens']})"
+    )
+    session_path = write_session_log(
+        args.sessions,
+        {**state.to_dict(), "mode": "autonomous"},
+    )
+    print(f"Session-Log: {session_path}")
+
+    if state.status in ("done", "plan_approved"):
+        return 0
+    if state.status == "budget_exceeded":
+        return 3
+    if state.status == "error":
+        return 2
+    return 1
+
+
+def _resume_autonomous(args) -> int:
+    session_path = Path(args.resume_session).expanduser()
+    try:
+        data = json.loads(session_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        print(f"Fehler: Session nicht ladbar: {e}", file=sys.stderr)
+        return 2
+    user_prompt = data.get("user_prompt", "")
+    task_type = data.get("task_type", "audit")
+    project_path = Path(data.get("project_path", ".")).expanduser().resolve()
+    project_files = list(data.get("project_files") or [])
+    if not project_path.is_dir():
+        print(f"Fehler: Projektpfad nicht gefunden: {project_path}", file=sys.stderr)
+        return 2
+    if not args.mock:
+        missing = [
+            name
+            for name in ("DEEPSEEK_API_KEY", "GOOGLE_API_KEY")
+            if not os.environ.get(name)
+        ]
+        if missing:
+            print(f"Fehler: fehlende API-Keys: {', '.join(missing)}", file=sys.stderr)
+            return 2
+    models = {
+        "orchestrator": config.DEEPSEEK_ORCHESTRATOR_MODEL,
+        "coder": config.DEEPSEEK_CODER_MODEL,
+        "researcher": config.google_model_for(task_type),
+    }
+    print(
+        f"Superhirn Resume | task={task_type} | orchestrator={models['orchestrator']} | "
+        f"coder={models['coder']} | researcher={models['researcher']} | "
+        f"files={len(project_files)} | mock={args.mock}"
+    )
+    project_context = load_project_context(str(project_path), project_files)
+    state = AgentState.from_dict(data, project_context)
+    if args.feedback:
+        state.last_write_feedback = args.feedback
+    return _run_autonomous_cli(
+        args,
+        user_prompt,
+        task_type,
+        project_path,
+        project_files,
+        project_context,
+        models,
+        resume_state=state,
+    )
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _build_parser().parse_args(argv)
+    if args.orchestrator_model:
+        config.DEEPSEEK_ORCHESTRATOR_MODEL = args.orchestrator_model
+    if args.coder_model:
+        config.DEEPSEEK_CODER_MODEL = args.coder_model
+        config.DEEPSEEK_MODEL = args.coder_model
+
+    if args.resume_session:
+        return _resume_autonomous(args)
+
+    user_prompt = " ".join(args.prompt).strip()
+    if not user_prompt:
+        print("Fehler: kein Auftrag angegeben.", file=sys.stderr)
+        return 2
+
+    project_path = Path(args.path).expanduser().resolve()
+    if not project_path.is_dir():
+        print(f"Fehler: Projektpfad nicht gefunden: {project_path}", file=sys.stderr)
+        return 2
+
+    if not args.mock:
+        missing = [
+            name
+            for name in ("DEEPSEEK_API_KEY", "GOOGLE_API_KEY")
+            if not os.environ.get(name)
+        ]
+        if missing:
+            print(
+                "Fehler: fehlende API-Keys: "
+                + ", ".join(missing)
+                + " (siehe howto/README.md, oder --mock verwenden)",
+                file=sys.stderr,
+            )
+            return 2
+
+    task_type = args.task or _detect_task(user_prompt)
+    project_files = args.files if args.files is not None else _discover_files(project_path)
+    if not project_files:
+        print("Hinweis: keine Projektdateien gefunden — Worker arbeiten ohne Dateikontext.")
+
+    models = {
+        "orchestrator": config.DEEPSEEK_ORCHESTRATOR_MODEL,
+        "coder": config.DEEPSEEK_CODER_MODEL,
+        "researcher": config.google_model_for(task_type),
+    }
+    print(
+        f"Superhirn | task={task_type} | orchestrator={models['orchestrator']} | "
+        f"coder={models['coder']} | researcher={models['researcher']} | "
+        f"files={len(project_files)} | mock={args.mock}"
+    )
+
+    project_context = load_project_context(str(project_path), project_files)
+
+    if args.mode == "autonomous":
+        if args.diagnose_first:
+            print("Hinweis: --diagnose-first ist im autonomen Modus implizit.")
+        return _run_autonomous_cli(
+            args,
+            user_prompt,
+            task_type,
+            project_path,
+            project_files,
+            project_context,
+            models,
+        )
+
+    diagnosis = None
+    if args.diagnose_first:
+        diagnosis_prompt = (
+            "READ-ONLY FEHLERSUCHE. Analysiere ausschliesslich die Ursache des "
+            "folgenden Problems. Schlage noch keinen Code vor und aendere nichts.\n\n"
+            f"PROBLEM:\n{user_prompt}\n\n"
+            "Liefere pro Finding: topic, finding (mit konkretem Datei-/Funktionsbezug), "
+            "source (Datei:Zeile oder Code-Stelle) und relevance. Die summary muss die "
+            "wahrscheinlichste Ursachenkette zusammenfassen."
+        )
+        print("\n" + "=" * 72)
+        print("FEHLERSUCHE (read-only, Gemini)")
+        print("=" * 72)
+        try:
+            diagnosis = run_research_step(
+                diagnosis_prompt,
+                project_files,
+                task_type,
+                project_context=project_context,
+                mock=args.mock,
+            )
+        except HitlPending as e:
+            print(f"HITL pending: {e.checkpoint}")
+            print(json.dumps(e.payload, indent=2, ensure_ascii=False, default=str)[:8000])
+            return 3
+        except Exception as e:  # noqa: BLE001
+            print(f"Fehler bei der Fehlersuche: {type(e).__name__}: {e}", file=sys.stderr)
+            return 2
+
+        for finding in diagnosis["output"].get("findings", []):
+            print(f"- {finding.get('topic')}: {finding.get('finding')}")
+            print(
+                f"  Quelle: {finding.get('source')} | "
+                f"Relevanz: {finding.get('relevance')}"
+            )
+        print(f"\nZusammenfassung: {diagnosis['output'].get('summary', '')}\n")
+
+    try:
+        plan_result = create_plan(
+            user_prompt,
+            task_type,
+            str(project_path),
+            project_files,
+            project_context=project_context,
+            diagnosis=diagnosis["output"] if diagnosis else None,
+            mock=args.mock,
+        )
+    except Exception as e:  # noqa: BLE001 — CLI must surface errors, not traceback
+        print(f"Fehler bei der Plan-Erstellung: {type(e).__name__}: {e}", file=sys.stderr)
+        return 2
+
+    plan = plan_result["plan"]
+    _print_plan(plan)
+    if not args.yes:
+        plan, approved = _approve_plan(plan)
+        if not approved:
+            write_session_log(
+                args.sessions,
+                {
+                    "user_prompt": user_prompt,
+                    "task_type": task_type,
+                    "project_path": str(project_path),
+                    "plan": plan,
+                    "plan_approved": False,
+                    "models": models,
+                    "diagnosis": diagnosis["output"] if diagnosis else None,
+                },
+            )
+            print("Plan abgelehnt — nichts ausgefuehrt.")
+            return 1
+        plan_result["plan"] = plan
+
+    if args.plan_only:
+        print("Plan freigegeben. --plan-only: keine Worker-Calls.")
+        return 0
+
+    try:
+        execution = run_plan(
+            plan_result=plan_result,
+            user_prompt=user_prompt,
+            task_type=task_type,
+            project_path=str(project_path),
+            project_files=project_files,
+            project_context=project_context,
+            research_result=diagnosis,
+            mock=args.mock,
+        )
+    except HitlPending as e:
+        print(f"\nHITL pending: {e.checkpoint}")
+        print(json.dumps(e.payload, indent=2, ensure_ascii=False, default=str)[:8000])
+        write_session_log(
+            args.sessions,
+            {
+                "user_prompt": user_prompt,
+                "task_type": task_type,
+                "project_path": str(project_path),
+                "plan": plan,
+                "plan_approved": True,
+                "hitl_pending": {"checkpoint": e.checkpoint, "payload": e.payload},
+                "models": models,
+            },
+        )
+        return 3
+    except Exception as e:  # noqa: BLE001
+        print(f"Fehler in der Pipeline: {type(e).__name__}: {e}", file=sys.stderr)
+        return 2
+
+    changes = execution["code"]["output"].get("proposed_changes", [])
+    research_ok = execution["research_review"]["verdict"]["pass"]
+    code_ok = execution["code_review"]["verdict"]["pass"]
+    print(
+        f"\nResearch-Review: {'PASS' if research_ok else 'FAIL'} | "
+        f"Code-Review: {'PASS' if code_ok else 'FAIL'} | "
+        f"Changes: {len(changes)}"
+    )
+
+    if args.yes:
+        selected = changes
+    else:
+        selected = _approve_write(changes, project_path)
+        if selected is None:
+            write_session_log(
+                args.sessions,
+                {
+                    "user_prompt": user_prompt,
+                    "task_type": task_type,
+                    "project_path": str(project_path),
+                    "plan": plan,
+                    "plan_approved": True,
+                    "research_output": execution["research"]["output"],
+                    "research_verdict": execution["research_review"]["verdict"],
+                    "code_output": execution["code"]["output"],
+                    "code_verdict": execution["code_review"]["verdict"],
+                    "write_approved": False,
+                    "models": models,
+                },
+            )
+            print("Write abgelehnt — nichts geschrieben.")
+            return 1
+
+    try:
+        applied = execute_write(selected, str(project_path), write_approved=True)
+    except Exception as e:  # noqa: BLE001
+        print(f"Fehler beim Schreiben: {type(e).__name__}: {e}", file=sys.stderr)
+        return 2
+    print(f"Geschrieben: {len(applied)} Datei(en)")
+    for path in applied:
+        print(f"  - {path}")
+
+    report = ""
+    usage_records = list(execution["usage_records"])
+    if not args.no_report:
+        try:
+            report_result = synthesize_report(
+                user_prompt=user_prompt,
+                task_type=task_type,
+                plan=plan,
+                research=execution["research"]["output"],
+                code=execution["code"]["output"],
+                reviews={
+                    "research": execution["research_review"]["verdict"],
+                    "code": execution["code_review"]["verdict"],
+                },
+                mock=args.mock,
+            )
+            report = report_result["report"]
+            usage_records.extend(report_result["usage_records"])
+        except Exception as e:  # noqa: BLE001
+            print(f"Report fehlgeschlagen: {type(e).__name__}: {e}", file=sys.stderr)
+
+    costs = accumulate(usage_records)
+    if report:
+        print("\n" + report)
+    print(
+        f"\nKosten (geschaetzt): ${costs['estimated_cost_usd']:.4f} | "
+        f"Tokens: {costs['total_tokens']} "
+        f"(prompt {costs['prompt_tokens']}, completion {costs['completion_tokens']})"
+    )
+
+    session_path = write_session_log(
+        args.sessions,
+        {
+            "user_prompt": user_prompt,
+            "task_type": task_type,
+            "project_path": str(project_path),
+            "plan": plan,
+            "plan_approved": True,
+            "research_output": execution["research"]["output"],
+            "research_verdict": execution["research_review"]["verdict"],
+            "code_output": execution["code"]["output"],
+            "code_verdict": execution["code_review"]["verdict"],
+            "attempts_research": execution["research"]["attempts"],
+            "attempts_code": execution["code"]["attempts"],
+            "write_approved": True,
+            "applied_files": applied,
+            "final_report": report,
+            "usage": costs,
+            "usage_records": usage_records,
+            "models": execution.get("models", models),
+        },
+    )
+    print(f"Session-Log: {session_path}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

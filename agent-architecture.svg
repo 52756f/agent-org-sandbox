@@ -26,7 +26,7 @@
 
   <!-- orchestrator -->
   <rect x="190" y="130" width="380" height="58" rx="14" fill="#6a4fb3"/>
-  <text x="380" y="164" text-anchor="middle" fill="#fff" font-weight="700" font-size="16">OrchestratorAgent (Claude)</text>
+  <text x="380" y="164" text-anchor="middle" fill="#fff" font-weight="700" font-size="15">OrchestratorAgent (DeepSeek v4 Pro)</text>
 
   <!-- state box -->
   <rect x="600" y="140" width="150" height="38" rx="10" fill="#2f9e6e"/>
@@ -60,7 +60,7 @@
 
   <!-- verifier gemini -->
   <rect x="245" y="490" width="270" height="42" rx="10" fill="#3a8a4a"/>
-  <text x="380" y="516" text-anchor="middle" fill="#fff" font-weight="700" font-size="12.5">GeminiResearchVerifier</text>
+  <text x="380" y="516" text-anchor="middle" fill="#fff" font-weight="700" font-size="12.5">Orchestrator Review (V4 Pro)</text>
 
   <!-- retry loop gemini -->
   <path d="M245,511 C 150,511 150,430 245,397" fill="none" stroke="#c98a1c" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#arrowDash)"/>
@@ -71,7 +71,7 @@
 
   <!-- coder -->
   <rect x="190" y="566" width="380" height="50" rx="12" fill="#1f8a7a"/>
-  <text x="380" y="596" text-anchor="middle" fill="#fff" font-weight="700" font-size="14.5">CoderAgent — DeepSeek</text>
+  <text x="380" y="596" text-anchor="middle" fill="#fff" font-weight="700" font-size="14.5">CoderAgent — DeepSeek Flash</text>
   <g font-size="10.5" fill="#1d1a17">
     <rect x="220" y="624" width="130" height="22" rx="6" fill="#fff" stroke="#d8d2c7"/><text x="285" y="639" text-anchor="middle" font-family="monospace">eigenes Read-Tool</text>
     <rect x="360" y="624" width="95" height="22" rx="6" fill="#fdf2de" stroke="#c98a1c"/><text x="407" y="639" text-anchor="middle" font-family="monospace" fill="#8a5a08">Write-Tool ⚠</text>
@@ -81,7 +81,7 @@
 
   <!-- verifier deepseek -->
   <rect x="235" y="684" width="290" height="42" rx="10" fill="#3a8a4a"/>
-  <text x="380" y="710" text-anchor="middle" fill="#fff" font-weight="700" font-size="12.5">DeepSeekCoderVerifier</text>
+  <text x="380" y="710" text-anchor="middle" fill="#fff" font-weight="700" font-size="12.5">Orchestrator Review (V4 Pro)</text>
 
   <path d="M235,705 C 140,705 140,624 235,591" fill="none" stroke="#c98a1c" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#arrowDash)"/>
   <text x="55" y="655" font-size="9.5" fill="#c98a1c">FAIL 1× retry</text>

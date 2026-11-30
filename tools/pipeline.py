@@ -12,8 +12,9 @@ MAX_RETRIES = 1  # one retry, then HITL (AGENT_ARCH.md VerifierAgent configurati
 class HitlPending(Exception):
     """Raised whenever the pipeline reaches a point SKILL.md requires a human
     decision for — either a checkpoint (plan/write) or a verifier double-fail
-    escalation. The caller (Claude, following SKILL.md, or a test) re-enters
-    with the human's decision; this module never blocks or waits itself.
+    escalation. The caller (the launcher, following SKILL.md, or a test)
+    re-enters with the human's decision; this module never blocks or waits
+    itself.
     """
 
     def __init__(self, checkpoint: str, payload: dict):
@@ -23,8 +24,9 @@ class HitlPending(Exception):
 
 
 # --- contract-level verification (the mechanical part of each Verifier) ---
-# Spec/Quality/Consistency judgment still happens in Claude's own reasoning
-# per AGENT_ARCH.md; this only catches the checks a script can do reliably.
+# Spec/Quality/Consistency judgment still happens in the orchestrator's own
+# reasoning per AGENT_ARCH.md; this only catches the checks a script can do
+# reliably.
 
 def verify_research_contract(output: dict) -> tuple[bool, str]:
     if "findings" not in output or not isinstance(output["findings"], list):

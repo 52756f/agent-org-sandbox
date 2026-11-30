@@ -1,3 +1,5 @@
+import importlib
+
 import config
 
 
@@ -20,3 +22,30 @@ def test_global_model_override_wins(monkeypatch):
 
     assert config.google_model_for("audit") == "gemini-3.6-flash"
     assert config.google_model_for("new_project") == "gemini-3.6-flash"
+
+
+def test_deepseek_role_defaults(monkeypatch):
+    monkeypatch.delenv("DEEPSEEK_ORCHESTRATOR_MODEL", raising=False)
+    monkeypatch.delenv("DEEPSEEK_CODER_MODEL", raising=False)
+    monkeypatch.delenv("DEEPSEEK_MODEL", raising=False)
+
+    reloaded = importlib.reload(config)
+    try:
+        assert reloaded.DEEPSEEK_ORCHESTRATOR_MODEL == "deepseek-v4-pro"
+        assert reloaded.DEEPSEEK_CODER_MODEL == "deepseek-flash"
+        assert reloaded.DEEPSEEK_MODEL == reloaded.DEEPSEEK_CODER_MODEL
+    finally:
+        importlib.reload(config)
+
+
+def test_legacy_deepseek_model_env_still_overrides_coder(monkeypatch):
+    monkeypatch.delenv("DEEPSEEK_ORCHESTRATOR_MODEL", raising=False)
+    monkeypatch.delenv("DEEPSEEK_CODER_MODEL", raising=False)
+    monkeypatch.setenv("DEEPSEEK_MODEL", "legacy-coder-model")
+
+    reloaded = importlib.reload(config)
+    try:
+        assert reloaded.DEEPSEEK_CODER_MODEL == "legacy-coder-model"
+    finally:
+        monkeypatch.undo()
+        importlib.reload(config)

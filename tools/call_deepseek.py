@@ -18,7 +18,7 @@ def _post_json(url: str, payload: dict, headers: dict, timeout: int) -> dict:
         return json.loads(resp.read().decode("utf-8"))
 
 
-_SYSTEM_PROMPT = (
+_CODER_SYSTEM_PROMPT = (
     "Du bist CoderAgent in Superhirn. Du implementierst die Aufgabe und lieferst "
     "ausschliesslich vollstaendige Dateiinhalte als JSON-Vorschlag. Du schreibst "
     "selbst nichts auf die Platte; jede Aenderung wird vorher von einem Menschen "
@@ -31,7 +31,7 @@ _SCHEMA_EXAMPLE = (
 )
 
 
-def _build_prompt(
+def _build_coder_prompt(
     detail_prompt: str,
     research_findings: dict | None,
     project_files: list[str],
@@ -58,48 +58,36 @@ def _build_prompt(
     )
 
 
-def call_deepseek(
-    detail_prompt: str,
-    research_findings: dict | None,
-    project_files: list[str],
-    project_path: str,
-    project_context: dict[str, str] | None = None,
+def call_deepseek_json(
+    *,
+    model: str,
+    system_prompt: str,
+    prompt: str,
+    mock_payload: dict | None = None,
     mock: bool = False,
+    max_tokens: int | None = None,
 ) -> dict:
-    """CoderAgent wrapper (AGENT_ARCH.md). DeepSeek proposes changes but never writes
-    them itself here — `write_executed` is always False from this call, even if the
-    model claims otherwise; actual writes happen only through tools.apply_changes
-    after HITL Checkpoint 2 approves them.
+    """Generic DeepSeek chat-completions call returning a parsed JSON object.
+
+    Shared by the coder role (deepseek-flash) and the orchestrator role
+    (deepseek-v4-pro). Only the system prompt/schema differ per role, so model
+    routing lives in one place and cannot silently drift between callers.
     """
     if mock:
-        target = project_files[0] if project_files else "app/new_file.py"
-        from pathlib import Path
-
-        file_path = target if Path(target).is_absolute() else f"{project_path.rstrip('/')}/{target}"
-        return {
-            "proposed_changes": [
-                {
-                    "file": file_path,
-                    "action": "modify",
-                    "content": f"# mock fix for: {detail_prompt[:60]}\n",
-                }
-            ],
-            "write_executed": False,
-            "usage": normalize_openai_usage({}),
-        }
+        parsed = dict(mock_payload or {})
+        parsed.setdefault("usage", normalize_openai_usage({}))
+        parsed.setdefault("model", model)
+        return parsed
 
     api_key = os.environ.get("DEEPSEEK_API_KEY")
     if not api_key:
         raise RuntimeError("DEEPSEEK_API_KEY is not set — cannot call DeepSeek in non-mock mode")
 
     url = "https://api.deepseek.com/chat/completions"
-    prompt = _build_prompt(
-        detail_prompt, research_findings, project_files, project_path, project_context
-    )
     payload = {
-        "model": config.DEEPSEEK_MODEL,
+        "model": model,
         "messages": [
-            {"role": "system", "content": _SYSTEM_PROMPT},
+            {"role": "system", "content": system_prompt},
             {"role": "user", "content": prompt},
         ],
         "temperature": 0,
@@ -110,7 +98,7 @@ def call_deepseek(
         "Authorization": f"Bearer {api_key}",
     }
 
-    max_tokens = config.DEEPSEEK_MAX_TOKENS
+    max_tokens = max_tokens or config.DEEPSEEK_MAX_TOKENS
     while True:
         payload["max_tokens"] = max_tokens
         response = call_with_backoff(
@@ -145,7 +133,48 @@ def call_deepseek(
             f"DeepSeek returned a response the verifier would reject: {e}"
         ) from e
 
-    parsed["write_executed"] = False  # never trust the model's own claim
     parsed["usage"] = normalize_openai_usage(response.get("usage", {}))
-    parsed["model"] = response.get("model", config.DEEPSEEK_MODEL)
+    parsed["model"] = response.get("model", model)
+    return parsed
+
+
+def call_deepseek(
+    detail_prompt: str,
+    research_findings: dict | None,
+    project_files: list[str],
+    project_path: str,
+    project_context: dict[str, str] | None = None,
+    mock: bool = False,
+) -> dict:
+    """CoderAgent wrapper. Uses the cheap/fast coder model (deepseek-flash) and
+    proposes changes but never writes them itself — `write_executed` is always
+    False from this call, even if the model claims otherwise; actual writes
+    happen only through tools.apply_changes after HITL Checkpoint 2 approves.
+    """
+    if mock:
+        target = project_files[0] if project_files else "app/new_file.py"
+        from pathlib import Path
+
+        file_path = target if Path(target).is_absolute() else f"{project_path.rstrip('/')}/{target}"
+        return {
+            "proposed_changes": [
+                {
+                    "file": file_path,
+                    "action": "modify",
+                    "content": f"# mock fix for: {detail_prompt[:60]}\n",
+                }
+            ],
+            "write_executed": False,
+            "usage": normalize_openai_usage({}),
+        }
+
+    prompt = _build_coder_prompt(
+        detail_prompt, research_findings, project_files, project_path, project_context
+    )
+    parsed = call_deepseek_json(
+        model=config.DEEPSEEK_CODER_MODEL,
+        system_prompt=_CODER_SYSTEM_PROMPT,
+        prompt=prompt,
+    )
+    parsed["write_executed"] = False  # never trust the model's own claim
     return parsed

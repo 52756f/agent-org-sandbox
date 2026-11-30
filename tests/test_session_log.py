@@ -39,3 +39,24 @@ def test_creates_sessions_directory_if_missing(tmp_path):
     path = write_session_log(str(sessions_dir), {"plan": "x"}, timestamp="20260101T000000Z")
     assert sessions_dir.exists()
     assert path == str(sessions_dir / "20260101T000000Z.json")
+
+
+def test_usage_counters_are_not_redacted(tmp_path):
+    state = {
+        "usage": {
+            "prompt_tokens": 10,
+            "completion_tokens": 5,
+            "total_tokens": 15,
+            "reasoning_tokens": 2,
+        },
+        "access_token": "secret",
+    }
+
+    path = write_session_log(str(tmp_path), state, timestamp="20260101T000000Z")
+    logged = json.loads(open(path).read())
+
+    assert logged["usage"]["prompt_tokens"] == 10
+    assert logged["usage"]["completion_tokens"] == 5
+    assert logged["usage"]["total_tokens"] == 15
+    assert logged["usage"]["reasoning_tokens"] == 2
+    assert logged["access_token"] == "<redacted>"

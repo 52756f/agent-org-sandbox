@@ -2,8 +2,9 @@ import urllib.error
 
 import pytest
 
+import config
 import tools.call_deepseek as call_deepseek_module
-from tools.call_deepseek import call_deepseek
+from tools.call_deepseek import call_deepseek, call_deepseek_json
 
 
 def test_mock_mode_returns_proposed_changes_with_write_not_executed(monkeypatch):
@@ -68,7 +69,7 @@ def test_real_mode_sends_prompt_and_parses_model_json_forcing_write_executed_fal
     assert "fake-key-for-test" in captured["headers"].get("Authorization", "")
     assert "Fixe die SQL-Injection" in str(captured["payload"])
     assert "def query(): pass" in str(captured["payload"])
-    assert captured["payload"]["model"] == "deepseek-v4-pro"
+    assert captured["payload"]["model"] == config.DEEPSEEK_CODER_MODEL
     assert captured["payload"]["temperature"] == 0
     assert captured["payload"]["max_tokens"] > 0
     assert captured["payload"]["response_format"] == {"type": "json_object"}
@@ -202,3 +203,23 @@ def test_mock_mode_includes_zeroed_usage():
         detail_prompt="x", research_findings=None, project_files=[], project_path="/tmp/p", mock=True
     )
     assert result["usage"] == {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
+
+
+def test_orchestrator_json_call_uses_v4_pro_model(monkeypatch):
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "fake-key-for-test")
+    captured = {}
+
+    def fake_post_json(url, payload, headers, timeout):
+        captured["payload"] = payload
+        return {"choices": [{"message": {"content": '{"summary": "ok", "steps": []}'}}]}
+
+    monkeypatch.setattr(call_deepseek_module, "_post_json", fake_post_json)
+
+    result = call_deepseek_json(
+        model=config.DEEPSEEK_ORCHESTRATOR_MODEL,
+        system_prompt="orchestrator",
+        prompt="plane",
+    )
+
+    assert captured["payload"]["model"] == config.DEEPSEEK_ORCHESTRATOR_MODEL
+    assert result["summary"] == "ok"

@@ -6,6 +6,7 @@ class SuperhirnState(TypedDict):
     user_prompt: str
     task_type: Literal["audit", "new_project"]
     project_path: str
+    models: dict  # {"orchestrator": ..., "coder": ..., "researcher": ...}
 
     # Owner: OrchestratorAgent
     plan: dict

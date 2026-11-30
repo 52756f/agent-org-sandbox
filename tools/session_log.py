@@ -3,7 +3,12 @@ import re
 import time
 from pathlib import Path
 
-_SECRET_KEY_PATTERN = re.compile(r"(api[_-]?key|token|secret|password)", re.IGNORECASE)
+# Match secret-bearing key names, but not usage counters such as
+# prompt_tokens/completion_tokens/total_tokens (those must stay numeric so a
+# session can be resumed and cost-tracked).
+_SECRET_KEY_PATTERN = re.compile(
+    r"(api[_-]?key|secret|password|(^|[_-])token($|[_-]))", re.IGNORECASE
+)
 
 
 def _scrub(value):

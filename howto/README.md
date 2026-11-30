@@ -1,6 +1,6 @@
 # Superhirn — Setup auf einem neuen Server
 
-Kurzanleitung, um `/superhirn` auf einer frischen Maschine lauffähig zu
+Kurzanleitung, um Superhirn (`superhirn.py`) auf einer frischen Maschine lauffähig zu
 bekommen. Für die Architektur selbst siehe [`../AGENT_ARCH.md`](../AGENT_ARCH.md)
 im Repo-Root — das hier ist nur der praktische Teil.
 
@@ -55,7 +55,14 @@ Steht ein `export` *nach* diesem Block, wird er von jedem nicht-interaktiven She
     export GOOGLE_MODEL_FALLBACK="gemini-4-hydrogen"    # sonst: schnell/günstig
     export GOOGLE_THINKING_LEVEL="high"                 # low | medium | high | xhigh
     # export GOOGLE_MODEL="..."   # optionaler globaler Override für alle Task-Typen
-    # export DEEPSEEK_MODEL="..." # Default: deepseek-v4-pro (siehe Modellcheck unten)
+    export DEEPSEEK_ORCHESTRATOR_MODEL="deepseek-v4-pro"  # Top-Level: Plan/Review/Report
+    export DEEPSEEK_CODER_MODEL="deepseek-flash"          # Coder
+    # export DEEPSEEK_MODEL="..." # Legacy-Override, überschreibt nur den Coder
+    # autonome Laufgrenzen (optional)
+    # export SUPERHIRN_MAX_AGENT_CALLS="12"
+    # export SUPERHIRN_MAX_ITERATIONS="20"
+    # export SUPERHIRN_MAX_COST_USD="2.00"
+    # export SUPERHIRN_MAX_RUNTIME_SECONDS="1800"
    ```
 3. In `~/.bashrc` **vor** dem `case $- in ... return;; esac`-Block einfügen:
    ```bash
@@ -89,25 +96,27 @@ curl -sS -H "Authorization: Bearer $DEEPSEEK_API_KEY" https://api.deepseek.com/m
 Fehlt z. B. `gemini-4-carbon`, in `~/.superhirn_env` auf ein verfügbares Modell
 setzen (z. B. `gemini-3.1-pro-preview` oder `gemini-pro-latest`). Bei der
 offiziellen DeepSeek-API heißen die Modelle meist `deepseek-chat` /
-`deepseek-reasoner`; dann `DEEPSEEK_MODEL` entsprechend setzen.
+`deepseek-reasoner`; dann `DEEPSEEK_ORCHESTRATOR_MODEL` und
+`DEEPSEEK_CODER_MODEL` auf verfügbare IDs setzen.
 
-## 4. Claude Code installieren
+## 4. Claude Code (optional)
 
-Der Orchestrator in dieser Architektur ist kein eigener Prozess — es ist Claude
-Code selbst, das `.claude/skills/superhirn/SKILL.md` liest. Claude Code muss auf
-dem Server installiert und mit dem eigenen Account eingeloggt sein.
+Der Orchestrator ist **nicht mehr Claude**, sondern `deepseek-v4-pro` im
+Python-CLI (`superhirn.py`). Claude Code ist nur noch eine optionale
+Eingabemaske und darf nichts selbst planen oder reviewen — sonst zahlt man
+wieder Claude-Tokens.
 
-Für Läufe **im Repo** reicht Claude Code mit dem Repo als Arbeitsverzeichnis.
-Für Audits **anderer Projekte** (z. B. `/srv/app`) muss die Skill global
-auffindbar sein:
+Wenn `/superhirn` trotzdem aus Claude Code heraus starten soll, die Skill
+global verlinken:
 
 ```bash
 mkdir -p ~/.claude/skills
 ln -sfn "$SUPERHIRN_ROOT/.claude/skills/superhirn" ~/.claude/skills/superhirn
 ```
 
-Danach `/superhirn <prompt>` aus dem Zielprojekt starten. Claude liest den
-Repo-Root aus `$SUPERHIRN_ROOT`; die Python-Aufrufe laufen von dort.
+Danach `/superhirn <prompt>` aus dem Zielprojekt starten. Die Skill ruft nur
+`$SUPERHIRN_ROOT/superhirn.py` auf; die HITL-Fragen beantwortet der Mensch im
+Terminal.
 
 ## 5. Arbeitsverzeichnis beachten
 
@@ -123,22 +132,34 @@ pip3 install --break-system-packages pytest   # oder: venv anlegen und dort inst
 python3 -m pytest -q
 ```
 
-Sollte `82 passed` zeigen (Stand: DeepSeek-Delegations-Fix). Läuft komplett ohne
+Sollte `119 passed` zeigen (Stand: autonome Runtime). Läuft komplett ohne
 echte API-Keys — alle Tests arbeiten mit Mocks.
 
 ## 7. Erster echter Lauf
 
-Ohne Keys / zum Ausprobieren der Pipeline-Logik: `mock=True` (Standard in den
-Beispielen in `tests/test_pipeline.py`).
+Ohne Keys / zum Ausprobieren der Pipeline-Logik:
 
-Mit echten Keys: `/superhirn <Prompt>` in Claude Code eingeben, sobald man im
-Repo-Verzeichnis ist. Siehe [`.claude/skills/superhirn/SKILL.md`](../.claude/skills/superhirn/SKILL.md)
-für den genauen Ablauf (Plan → HITL Checkpoint 1 → Gemini → DeepSeek → HITL
-Checkpoint 2 → Write).
+```bash
+python3 superhirn.py --mock --yes --path /tmp/testprojekt "Audit das Projekt"
+```
+
+Mit echten Keys direkt aus dem Repo-Root:
+
+```bash
+python3 superhirn.py "Audit das Projekt auf SQL-Injection" --path /srv/app --mode autonomous
+python3 superhirn.py "Baue ein CLI-Tool" --task new_project --path /srv/new --mode autonomous
+python3 superhirn.py "Bug: Mails erscheinen nicht" --path /srv/app --mode autonomous
+```
+
+`--mode autonomous` ist die neue Architektur: DeepSeek v4 Pro entscheidet pro
+Runde selbst über Research, Coding, Plan, weitere Analyse, Abschluss oder
+Abbruch. Vor jedem Coding muss der Mensch den Plan freigeben; vor jedem Write
+die konkreten Diffs. `--mode pipeline` ist der alte feste Ablauf als Fallback.
+`--mock` testet beide Modi ohne API-Calls.
 
 ## 8. Betrieb auf einem Server
 
-- Kein Daemon, kein offener Port: Superhirn läuft als Claude-Code-CLI-Session.
+- Kein Daemon, kein offener Port: Superhirn läuft als Python-CLI-Prozess.
   Benötigt werden nur **ausgehende** HTTPS-Verbindungen zu
   `generativelanguage.googleapis.com`, `api.deepseek.com` und GitHub (Clone).
 - Die API-Keys brauchen Guthaben/Quota für die gewählten Modelle.

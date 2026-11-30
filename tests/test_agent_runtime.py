@@ -1,0 +1,469 @@
+import tools.agent_runtime as runtime
+from tools.agent_runtime import (
+    AutoApproveHitl,
+    Budget,
+    HitlDecision,
+    ScriptedDecisionMaker,
+    run_autonomous,
+    validate_agent_plan,
+)
+
+
+def _research(*args, **kwargs):
+    return {
+        "output": {
+            "findings": [
+                {"topic": "t", "finding": "root cause", "source": "app.py:1", "relevance": "high"}
+            ],
+            "summary": "diagnosis summary",
+            "usage": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15},
+            "model": "researcher-model",
+        },
+        "attempts": 1,
+        "verdict": {"pass": True, "message": "ok"},
+    }
+
+
+def _coding(*args, **kwargs):
+    return {
+        "output": {
+            "proposed_changes": [
+                {"file": "app.py", "action": "modify", "content": "x = 2\n"}
+            ],
+            "write_executed": False,
+            "usage": {"prompt_tokens": 20, "completion_tokens": 10, "total_tokens": 30},
+            "model": "coder-model",
+        },
+        "attempts": 1,
+        "verdict": {"pass": True, "message": "ok"},
+    }
+
+
+def _actions(*items):
+    return ScriptedDecisionMaker(list(items))
+
+
+def _plan_action():
+    return {
+        "thought": "plan",
+        "action": "submit_plan",
+        "args": {
+            "plan": {
+                "summary": "fix it",
+                "steps": [
+                    {"step": 1, "agent": "gemini", "goal": "diagnose", "detail_prompt": "d"},
+                    {"step": 2, "agent": "deepseek", "goal": "fix", "detail_prompt": "f"},
+                ],
+            }
+        },
+    }
+
+
+def _run(tmp_path, decisions, hitl=None, budget=None):
+    project = tmp_path / "project"
+    project.mkdir(exist_ok=True)
+    (project / "app.py").write_text("x = 1\n")
+    return run_autonomous(
+        user_prompt="fix the bug",
+        task_type="audit",
+        project_path=str(project),
+        project_files=["app.py"],
+        project_context={"app.py": "x = 1\n"},
+        hitl=hitl or AutoApproveHitl(),
+        decision_maker=_actions(*decisions),
+        mock=True,
+        budget=budget,
+    )
+
+
+def test_validate_agent_plan_accepts_minimal_plan():
+    ok, message = validate_agent_plan(
+        {"steps": [{"step": 1, "agent": "gemini", "goal": "diagnose"}]}
+    )
+    assert ok is True, message
+
+
+def test_validate_agent_plan_rejects_invalid_agent():
+    ok, message = validate_agent_plan(
+        {"steps": [{"step": 1, "agent": "invalid_agent", "goal": "diagnose"}]}
+    )
+    assert ok is False
+    assert "agent" in message
+
+
+def test_full_flow_research_plan_coding_write_finish(monkeypatch, tmp_path):
+    monkeypatch.setattr(runtime, "run_research_step", _research)
+    monkeypatch.setattr(runtime, "run_code_step", _coding)
+    decisions = [
+        {"thought": "research", "action": "delegate_research", "args": {"task": "diagnose"}},
+        _plan_action(),
+        {"thought": "code", "action": "delegate_coding", "args": {"task": "fix"}},
+        {"thought": "write", "action": "submit_changes", "args": {}},
+        {"thought": "done", "action": "finish", "args": {"report": "fixed", "outcome": "solved"}},
+    ]
+
+    state = _run(tmp_path, decisions)
+
+    assert state.status == "done"
+    assert state.outcome == "solved"
+    assert state.plan_approved is True
+    assert state.applied_patches == [0]
+    assert state.applied_files == [str((tmp_path / "project" / "app.py").resolve())]
+    assert (tmp_path / "project" / "app.py").read_text() == "x = 2\n"
+    assert state.final_report == "fixed"
+    assert [entry["action"] for entry in state.history] == [
+        "delegate_research",
+        "submit_plan",
+        "delegate_coding",
+        "submit_changes",
+        "finish",
+    ]
+
+
+def test_coding_before_plan_is_rejected(monkeypatch, tmp_path):
+    monkeypatch.setattr(runtime, "run_research_step", _research)
+    monkeypatch.setattr(runtime, "run_code_step", _coding)
+    decisions = [
+        {"thought": "too early", "action": "delegate_coding", "args": {"task": "fix"}},
+        _plan_action(),
+        {"thought": "code", "action": "delegate_coding", "args": {"task": "fix"}},
+        {"thought": "write", "action": "submit_changes", "args": {}},
+        {"thought": "done", "action": "finish", "args": {"report": "ok", "outcome": "solved"}},
+    ]
+
+    state = _run(tmp_path, decisions)
+
+    assert state.history[0]["result"]["error"] == "plan_not_approved"
+    assert state.applied_patches == [0]
+    assert (tmp_path / "project" / "app.py").read_text() == "x = 2\n"
+
+
+class _RejectPlanOnce:
+    def __init__(self):
+        self.plan_calls = 0
+
+    def plan(self, plan, state):
+        self.plan_calls += 1
+        if self.plan_calls == 1:
+            return HitlDecision(False, "please add tests")
+        return HitlDecision(True)
+
+    def write(self, changes, state):
+        return HitlDecision(True)
+
+
+def test_plan_rejection_feedback_reaches_orchestrator(monkeypatch, tmp_path):
+    monkeypatch.setattr(runtime, "run_research_step", _research)
+    monkeypatch.setattr(runtime, "run_code_step", _coding)
+    decisions = [
+        _plan_action(),
+        {**_plan_action(), "thought": "revised plan"},
+        {"thought": "code", "action": "delegate_coding", "args": {"task": "fix"}},
+        {"thought": "write", "action": "submit_changes", "args": {}},
+        {"thought": "done", "action": "finish", "args": {"report": "ok", "outcome": "solved"}},
+    ]
+
+    state = _run(tmp_path, decisions, hitl=_RejectPlanOnce())
+
+    assert state.plan_rejections == 1
+    assert state.history[0]["result"]["feedback"] == "please add tests"
+    assert state.plan_approved is True
+    assert (tmp_path / "project" / "app.py").read_text() == "x = 2\n"
+
+
+class _RejectWriteOnce:
+    def __init__(self):
+        self.write_calls = 0
+
+    def plan(self, plan, state):
+        return HitlDecision(True)
+
+    def write(self, changes, state):
+        self.write_calls += 1
+        if self.write_calls == 1:
+            return HitlDecision(False, "do not touch app.py")
+        return HitlDecision(True)
+
+
+def test_write_rejection_does_not_write_and_can_be_resubmitted(monkeypatch, tmp_path):
+    monkeypatch.setattr(runtime, "run_research_step", _research)
+    monkeypatch.setattr(runtime, "run_code_step", _coding)
+    decisions = [
+        _plan_action(),
+        {"thought": "code", "action": "delegate_coding", "args": {"task": "fix"}},
+        {"thought": "write", "action": "submit_changes", "args": {}},
+        {"thought": "revise", "action": "delegate_coding", "args": {"task": "fix v2"}},
+        {"thought": "write again", "action": "submit_changes", "args": {}},
+        {"thought": "done", "action": "finish", "args": {"report": "ok", "outcome": "solved"}},
+    ]
+
+    state = _run(tmp_path, decisions, hitl=_RejectWriteOnce())
+
+    assert state.history[2]["result"]["written"] == []
+    assert state.history[2]["result"]["feedback"] == "do not touch app.py"
+    assert state.rejected_patches == [0]
+    assert state.applied_patches == [1]
+    assert (tmp_path / "project" / "app.py").read_text() == "x = 2\n"
+
+
+def test_coding_is_blocked_while_a_patch_is_pending(monkeypatch, tmp_path):
+    monkeypatch.setattr(runtime, "run_research_step", _research)
+    monkeypatch.setattr(runtime, "run_code_step", _coding)
+    decisions = [
+        _plan_action(),
+        {"thought": "code", "action": "delegate_coding", "args": {"task": "fix"}},
+        {"thought": "code again", "action": "delegate_coding", "args": {"task": "fix again"}},
+        {"thought": "write", "action": "submit_changes", "args": {}},
+        {"thought": "done", "action": "finish", "args": {"report": "ok", "outcome": "solved"}},
+    ]
+
+    state = _run(tmp_path, decisions)
+
+    assert state.history[2]["result"]["error"] == "pending_patch_exists"
+    assert len(state.patches) == 1
+    assert state.applied_patches == [0]
+
+
+def test_rejected_patch_cannot_be_resubmitted_without_revision(monkeypatch, tmp_path):
+    monkeypatch.setattr(runtime, "run_research_step", _research)
+    monkeypatch.setattr(runtime, "run_code_step", _coding)
+    decisions = [
+        _plan_action(),
+        {"thought": "code", "action": "delegate_coding", "args": {"task": "fix"}},
+        {"thought": "write", "action": "submit_changes", "args": {}},
+        {"thought": "resubmit", "action": "submit_changes", "args": {}},
+        {"thought": "done", "action": "finish", "args": {"report": "ok", "outcome": "partial"}},
+    ]
+    hitl = _RejectWriteOnce()
+
+    state = _run(tmp_path, decisions, hitl=hitl)
+
+    assert state.history[3]["result"]["error"] == "no_patches"
+    assert state.rejected_patches == [0]
+    assert hitl.write_calls == 1
+    assert state.applied_patches == []
+    assert (tmp_path / "project" / "app.py").read_text() == "x = 1\n"
+
+
+def test_initial_state_resume_can_submit_existing_patch(monkeypatch, tmp_path):
+    monkeypatch.setattr(runtime, "run_code_step", _coding)
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "app.py").write_text("x = 1\n")
+    state = runtime.AgentState(
+        user_prompt="fix",
+        task_type="audit",
+        project_path=str(project),
+        project_files=["app.py"],
+        project_context={"app.py": "x = 1\n"},
+        plan={"summary": "p", "steps": [{"step": 1, "agent": "deepseek", "goal": "fix"}]},
+        plan_approved=True,
+        patches=[{"task": "fix", "changes": [{"file": "app.py", "action": "modify", "content": "x = 2\n"}]}],
+    )
+    decisions = [
+        {"thought": "submit", "action": "submit_changes", "args": {}},
+        {"thought": "done", "action": "finish", "args": {"report": "ok", "outcome": "solved"}},
+    ]
+
+    result = run_autonomous(
+        user_prompt="fix",
+        task_type="audit",
+        project_path=str(project),
+        project_files=["app.py"],
+        project_context={"app.py": "x = 1\n"},
+        hitl=AutoApproveHitl(),
+        decision_maker=_actions(*decisions),
+        mock=True,
+        initial_state=state,
+    )
+
+    assert result.applied_patches == [0]
+    assert (project / "app.py").read_text() == "x = 2\n"
+
+
+def test_agent_call_budget_stops_run(monkeypatch, tmp_path):
+    monkeypatch.setattr(runtime, "run_research_step", _research)
+    decisions = [
+        {"thought": "r1", "action": "delegate_research", "args": {"task": "one"}},
+        {"thought": "r2", "action": "delegate_research", "args": {"task": "two"}},
+    ]
+
+    state = _run(
+        tmp_path,
+        decisions,
+        budget=Budget(max_agent_calls=1, max_iterations=10, max_identical_actions=10),
+    )
+
+    assert state.status == "budget_exceeded"
+    assert "max_agent_calls" in state.final_report
+    assert len(state.history) == 1
+
+
+def test_repeated_identical_action_stops_run(monkeypatch, tmp_path):
+    monkeypatch.setattr(runtime, "run_research_step", _research)
+    action = {"thought": "same", "action": "delegate_research", "args": {"task": "same"}}
+    decisions = [dict(action), dict(action), dict(action)]
+
+    state = _run(
+        tmp_path,
+        decisions,
+        budget=Budget(max_agent_calls=10, max_iterations=10, max_identical_actions=1),
+    )
+
+    assert state.status == "aborted"
+    assert "repeated identical action" in state.abort_reason
+    assert len(state.history) == 1
+
+
+def test_finish_requires_report():
+    from tools.agent_runtime import AgentState, _execute_action
+
+    state = AgentState(
+        user_prompt="x",
+        task_type="audit",
+        project_path="/tmp/project",
+        project_files=[],
+        project_context={},
+    )
+    result = _execute_action(
+        state,
+        {"action": "finish", "args": {}},
+        AutoApproveHitl(),
+        mock=True,
+    )
+    assert "report" in result["error"]
+
+
+def test_context_for_loads_newly_requested_files(tmp_path):
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "a.py").write_text("a = 1\n")
+    (project / "b.py").write_text("b = 2\n")
+    state = runtime.AgentState(
+        user_prompt="x",
+        task_type="audit",
+        project_path=str(project),
+        project_files=["a.py"],
+        project_context={"a.py": "a = 1\n"},
+    )
+
+    context = runtime._context_for(state, ["a.py", "b.py"])
+
+    assert context == {"a.py": "a = 1\n", "b.py": "b = 2\n"}
+
+
+def test_from_dict_sanitizes_redacted_usage():
+    state = runtime.AgentState.from_dict(
+        {
+            "user_prompt": "x",
+            "task_type": "audit",
+            "project_path": "/tmp",
+            "project_files": [],
+            "usage_records": [
+                {
+                    "provider": "deepseek",
+                    "model": "m",
+                    "usage": {"prompt_tokens": "<redacted>", "completion_tokens": 5},
+                }
+            ],
+        },
+        {},
+    )
+
+    assert state.usage_records[0]["usage"]["prompt_tokens"] == 0
+    assert state.usage_records[0]["usage"]["completion_tokens"] == 5
+
+
+def _state_with_two_patches(tmp_path):
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "app.py").write_text("x = 1\n")
+    return runtime.AgentState(
+        user_prompt="fix",
+        task_type="audit",
+        project_path=str(project),
+        project_files=["app.py"],
+        project_context={"app.py": "x = 1\n"},
+        repo_files=["app.py"],
+        plan={"summary": "p", "steps": [{"step": 1, "agent": "deepseek", "goal": "fix"}]},
+        plan_approved=True,
+        patches=[
+            {"task": "fix 1", "changes": [{"file": "app.py", "action": "modify", "content": "x = 2\n"}]},
+            {"task": "fix 2", "changes": [{"file": "app.py", "action": "modify", "content": "x = 3\n"}]},
+        ],
+    )
+
+
+def test_multiple_pending_patches_require_explicit_index(tmp_path):
+    state = _state_with_two_patches(tmp_path)
+    decisions = [
+        {"thought": "ambiguous", "action": "submit_changes", "args": {}},
+        {"thought": "choose", "action": "submit_changes", "args": {"patch_index": 1}},
+        {"thought": "done", "action": "finish", "args": {"report": "ok", "outcome": "solved"}},
+    ]
+
+    result = run_autonomous(
+        user_prompt="fix",
+        task_type="audit",
+        project_path=state.project_path,
+        project_files=["app.py"],
+        project_context={"app.py": "x = 1\n"},
+        hitl=AutoApproveHitl(),
+        decision_maker=_actions(*decisions),
+        mock=True,
+        initial_state=state,
+    )
+
+    assert result.history[0]["result"]["error"] == "multiple_pending_patches"
+    assert result.applied_patches == [1]
+    assert (tmp_path / "project" / "app.py").read_text() == "x = 3\n"
+
+
+def test_discard_patch_unblocks_selection(tmp_path):
+    state = _state_with_two_patches(tmp_path)
+    decisions = [
+        {"thought": "discard duplicate", "action": "discard_patch", "args": {"patch_index": 0, "reason": "duplicate"}},
+        {"thought": "submit remaining", "action": "submit_changes", "args": {}},
+        {"thought": "done", "action": "finish", "args": {"report": "ok", "outcome": "solved"}},
+    ]
+
+    result = run_autonomous(
+        user_prompt="fix",
+        task_type="audit",
+        project_path=state.project_path,
+        project_files=["app.py"],
+        project_context={"app.py": "x = 1\n"},
+        hitl=AutoApproveHitl(),
+        decision_maker=_actions(*decisions),
+        mock=True,
+        initial_state=state,
+    )
+
+    assert result.rejected_patches == [0]
+    assert result.applied_patches == [1]
+    assert (tmp_path / "project" / "app.py").read_text() == "x = 3\n"
+
+
+def test_discard_patch_twice_reports_already_rejected(tmp_path):
+    state = _state_with_two_patches(tmp_path)
+    decisions = [
+        {"thought": "discard", "action": "discard_patch", "args": {"patch_index": 0}},
+        {"thought": "discard again", "action": "discard_patch", "args": {"patch_index": 0}},
+        {"thought": "submit remaining", "action": "submit_changes", "args": {}},
+        {"thought": "done", "action": "finish", "args": {"report": "ok", "outcome": "solved"}},
+    ]
+
+    result = run_autonomous(
+        user_prompt="fix",
+        task_type="audit",
+        project_path=state.project_path,
+        project_files=["app.py"],
+        project_context={"app.py": "x = 1\n"},
+        hitl=AutoApproveHitl(),
+        decision_maker=_actions(*decisions),
+        mock=True,
+        initial_state=state,
+    )
+
+    assert result.history[1]["result"]["error"] == "patch_already_rejected"
+    assert result.applied_patches == [1]

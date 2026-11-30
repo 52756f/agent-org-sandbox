@@ -10,11 +10,51 @@ GOOGLE_MODEL_BY_TASK = {
 }
 GOOGLE_MODEL_FALLBACK = os.environ.get("GOOGLE_MODEL_FALLBACK", "gemini-4-hydrogen")
 GOOGLE_THINKING_LEVEL = os.environ.get("GOOGLE_THINKING_LEVEL", "high")
-DEEPSEEK_MODEL = os.environ.get("DEEPSEEK_MODEL", "deepseek-v4-pro")
+
+# Role-based DeepSeek routing. The top-level orchestrator plans, reviews and
+# writes the final report; the coder only implements. Keeping the coder on the
+# cheaper/faster model is the main cost lever of this architecture.
+DEEPSEEK_ORCHESTRATOR_MODEL = os.environ.get(
+    "DEEPSEEK_ORCHESTRATOR_MODEL", "deepseek-v4-pro"
+)
+DEEPSEEK_CODER_MODEL = (
+    os.environ.get("DEEPSEEK_CODER_MODEL")
+    or os.environ.get("DEEPSEEK_MODEL")  # legacy override
+    or "deepseek-flash"
+)
+# Backwards-compatible alias: DEEPSEEK_MODEL always means the coder model.
+DEEPSEEK_MODEL = DEEPSEEK_CODER_MODEL
 # Full-file replacement of a 3k-line Go file needs well over 16k output tokens;
 # 64k covers that, and call_deepseek doubles up to the ceiling on truncation.
 DEEPSEEK_MAX_TOKENS = int(os.environ.get("DEEPSEEK_MAX_TOKENS", "65536"))
 DEEPSEEK_MAX_TOKENS_CEILING = int(os.environ.get("DEEPSEEK_MAX_TOKENS_CEILING", "131072"))
+
+# The orchestrator sees file contents for planning/reviewing, but sending the
+# full 400k-char context to the expensive top model would defeat the cost win.
+# Workers still receive the complete context via tools/context.py.
+ORCHESTRATOR_CONTEXT_MAX_CHARS = int(
+    os.environ.get("ORCHESTRATOR_CONTEXT_MAX_CHARS", "60000")
+)
+# A single full-file change can exceed the planning cap; reviews get more room
+# but still a hard bound so one runaway output cannot blow up the bill.
+ORCHESTRATOR_REVIEW_MAX_CHARS = int(
+    os.environ.get("ORCHESTRATOR_REVIEW_MAX_CHARS", "120000")
+)
+
+# Autonomous runtime guards (tools/agent_runtime.py). The orchestrator decides
+# dynamically, but these hard limits stop runaway loops and spend.
+AUTONOMOUS_MAX_ITERATIONS = int(os.environ.get("SUPERHIRN_MAX_ITERATIONS", "20"))
+AUTONOMOUS_MAX_AGENT_CALLS = int(os.environ.get("SUPERHIRN_MAX_AGENT_CALLS", "12"))
+AUTONOMOUS_MAX_COST_USD = float(os.environ.get("SUPERHIRN_MAX_COST_USD", "2.00"))
+AUTONOMOUS_MAX_RUNTIME_SECONDS = int(
+    os.environ.get("SUPERHIRN_MAX_RUNTIME_SECONDS", "1800")
+)
+AUTONOMOUS_MAX_IDENTICAL_ACTIONS = int(
+    os.environ.get("SUPERHIRN_MAX_IDENTICAL_ACTIONS", "2")
+)
+AUTONOMOUS_MAX_PLAN_REJECTIONS = int(
+    os.environ.get("SUPERHIRN_MAX_PLAN_REJECTIONS", "3")
+)
 
 
 def google_model_for(task_type: str) -> str:
