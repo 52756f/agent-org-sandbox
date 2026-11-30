@@ -49,11 +49,13 @@ Steht ein `export` *nach* diesem Block, wird er von jedem nicht-interaktiven She
    ```bash
    export GOOGLE_API_KEY="..."
    export DEEPSEEK_API_KEY="..."
-export GOOGLE_MODEL_AUDIT="gemini-4-carbon"         # Audit: tiefe Verifikation
-export GOOGLE_MODEL_NEW_PROJECT="gemini-4-neon"     # neues Projekt: Multi-File
-export GOOGLE_MODEL_FALLBACK="gemini-4-hydrogen"    # sonst: schnell/günstig
-export GOOGLE_THINKING_LEVEL="high"                 # low | medium | high | xhigh
-# export GOOGLE_MODEL="..."   # optionaler globaler Override für alle Task-Typen
+    export SUPERHIRN_ROOT="/pfad/zu/agent-org-sandbox"
+    export GOOGLE_MODEL_AUDIT="gemini-4-carbon"         # Audit: tiefe Verifikation
+    export GOOGLE_MODEL_NEW_PROJECT="gemini-4-neon"     # neues Projekt: Multi-File
+    export GOOGLE_MODEL_FALLBACK="gemini-4-hydrogen"    # sonst: schnell/günstig
+    export GOOGLE_THINKING_LEVEL="high"                 # low | medium | high | xhigh
+    # export GOOGLE_MODEL="..."   # optionaler globaler Override für alle Task-Typen
+    # export DEEPSEEK_MODEL="..." # Default: deepseek-v4-pro (siehe Modellcheck unten)
    ```
 3. In `~/.bashrc` **vor** dem `case $- in ... return;; esac`-Block einfügen:
    ```bash
@@ -62,27 +64,57 @@ export GOOGLE_THINKING_LEVEL="high"                 # low | medium | high | xhig
 
 Testen, ob es greift (zeigt nur Variablennamen, keine Werte):
 ```bash
-bash -c 'source ~/.bashrc; env | grep -oE "^(GOOGLE_API_KEY|DEEPSEEK_API_KEY|GOOGLE_MODEL)="'
+bash -c 'source ~/.bashrc; env | grep -oE "^(GOOGLE_API_KEY|DEEPSEEK_API_KEY|SUPERHIRN_ROOT|GOOGLE_MODEL[A-Z_]*)="'
 ```
 
 **Niemals** echte Key-Werte in Chat, Commit-Messages oder Issues einfügen — nur
 Variablennamen nennen, wenn Hilfe gebraucht wird.
 
+## 3b. Modell-Verfügbarkeit prüfen
+
+Die Modellnamen in `config.py` sind Defaults, keine Garantie für jeden
+API-Account. Vor dem ersten Lauf prüfen:
+
+```bash
+# Gemini: carbon/neon/hydrogen müssen in der Liste auftauchen
+curl -sS "https://generativelanguage.googleapis.com/v1beta/models?key=$GOOGLE_API_KEY" \
+  | python3 -c 'import json,sys; d=json.load(sys.stdin); print("\n".join(m["name"].split("/")[-1] for m in d["models"]))' \
+  | grep -E 'gemini-4-(carbon|neon|hydrogen)|gemini-pro-latest'
+
+# DeepSeek: exakte Modell-IDs anzeigen
+curl -sS -H "Authorization: Bearer $DEEPSEEK_API_KEY" https://api.deepseek.com/models \
+  | python3 -c 'import json,sys; d=json.load(sys.stdin); print("\n".join(m["id"] for m in d["data"]))'
+```
+
+Fehlt z. B. `gemini-4-carbon`, in `~/.superhirn_env` auf ein verfügbares Modell
+setzen (z. B. `gemini-3.1-pro-preview` oder `gemini-pro-latest`). Bei der
+offiziellen DeepSeek-API heißen die Modelle meist `deepseek-chat` /
+`deepseek-reasoner`; dann `DEEPSEEK_MODEL` entsprechend setzen.
+
 ## 4. Claude Code installieren
 
 Der Orchestrator in dieser Architektur ist kein eigener Prozess — es ist Claude
-Code selbst, das `.claude/skills/superhirn/SKILL.md` aus diesem Repo liest.
-Claude Code muss auf dem Server installiert und mit dem eigenen Account (Pro-Abo)
-eingeloggt sein. Sobald Claude Code mit diesem Repo-Verzeichnis als
-Arbeitsverzeichnis läuft, ist der `/superhirn`-Befehl automatisch verfügbar —
-keine separate Installation des Skills nötig.
+Code selbst, das `.claude/skills/superhirn/SKILL.md` liest. Claude Code muss auf
+dem Server installiert und mit dem eigenen Account eingeloggt sein.
+
+Für Läufe **im Repo** reicht Claude Code mit dem Repo als Arbeitsverzeichnis.
+Für Audits **anderer Projekte** (z. B. `/srv/app`) muss die Skill global
+auffindbar sein:
+
+```bash
+mkdir -p ~/.claude/skills
+ln -sfn "$SUPERHIRN_ROOT/.claude/skills/superhirn" ~/.claude/skills/superhirn
+```
+
+Danach `/superhirn <prompt>` aus dem Zielprojekt starten. Claude liest den
+Repo-Root aus `$SUPERHIRN_ROOT`; die Python-Aufrufe laufen von dort.
 
 ## 5. Arbeitsverzeichnis beachten
 
 Python-Aufrufe wie `python3 -c "from tools.pipeline import run_pipeline; ..."`
-müssen im Repo-Root laufen (oder `PYTHONPATH` auf den Repo-Pfad gesetzt sein) —
-`tools/` ist kein installiertes Package, sondern wird nur gefunden, wenn der
-Repo-Root im `sys.path` steht.
+müssen im Repo-Root (`$SUPERHIRN_ROOT`) laufen (oder `PYTHONPATH` auf den
+Repo-Pfad gesetzt sein) — `tools/` ist kein installiertes Package, sondern wird
+nur gefunden, wenn der Repo-Root im `sys.path` steht.
 
 ## 6. Verifizieren (optional, aber empfohlen)
 
@@ -103,6 +135,19 @@ Mit echten Keys: `/superhirn <Prompt>` in Claude Code eingeben, sobald man im
 Repo-Verzeichnis ist. Siehe [`.claude/skills/superhirn/SKILL.md`](../.claude/skills/superhirn/SKILL.md)
 für den genauen Ablauf (Plan → HITL Checkpoint 1 → Gemini → DeepSeek → HITL
 Checkpoint 2 → Write).
+
+## 8. Betrieb auf einem Server
+
+- Kein Daemon, kein offener Port: Superhirn läuft als Claude-Code-CLI-Session.
+  Benötigt werden nur **ausgehende** HTTPS-Verbindungen zu
+  `generativelanguage.googleapis.com`, `api.deepseek.com` und GitHub (Clone).
+- Die API-Keys brauchen Guthaben/Quota für die gewählten Modelle.
+- `sessions/` enthält lokale JSON-Logs und ist gitignored; Verzeichnis muss
+  beschreibbar sein.
+- `.bashrc` darf keine weltlesbaren Klartext-Secrets enthalten:
+  `chmod 600 ~/.bashrc` und Keys besser ausschließlich in `~/.superhirn_env`.
+- Der Zielcode muss für den ausführenden Benutzer lesbar sein; geschrieben wird
+  nur nach HITL Checkpoint 2 und nur innerhalb von `project_path`.
 
 ---
 

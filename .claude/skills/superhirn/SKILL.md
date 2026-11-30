@@ -9,8 +9,10 @@ Siehe `AGENT_ARCH.md` im Repo-Root für die vollständige Architektur (Agenten,
 Verifier-Rubriken, State-Schema, Risiken). Dieses Skill ist die ausführbare
 Zusammenfassung davon — bei Widerspruch gewinnt AGENT_ARCH.md.
 
-**Repo-Root** ist das Verzeichnis mit `AGENT_ARCH.md` und `tools/pipeline.py`
-(in dieser Umgebung `/home/franz/agent-org-sandbox`). Von dort laufen alle
+**Repo-Root** ist das Verzeichnis mit `AGENT_ARCH.md` und `tools/pipeline.py`.
+Es steht in `$SUPERHIRN_ROOT` (gesetzt in `~/.superhirn_env`, siehe
+`howto/README.md`). Falls die Variable fehlt: vom Skill-Verzeichnis aus aufwärts
+suchen, bis `tools/pipeline.py` gefunden wird. Von dort laufen alle
 `python3`-Aufrufe; das Skill-Verzeichnis selbst enthält nur diese Datei.
 
 **Du (Claude) bist der OrchestratorAgent.** Du recherchierst nicht selbst und
