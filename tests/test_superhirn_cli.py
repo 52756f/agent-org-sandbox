@@ -1,4 +1,4 @@
-from superhirn import main
+from superhirn import _print_changes, main
 
 
 def test_mock_cli_runs_full_flow_without_api_keys(tmp_path, capsys):
@@ -82,6 +82,25 @@ def test_autonomous_mock_cli_runs_full_loop(tmp_path, capsys):
     assert "AUTONOMER LAUF: status=done" in out
     assert (project / "app" / "new_file.py").exists()
     assert list(sessions.glob("*.json"))
+
+
+def test_print_changes_shows_scope_drift_note_for_large_rewrite(tmp_path, capsys):
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "a.py").write_text("\n".join(f"line_{i} = {i}" for i in range(20)) + "\n")
+    changes = [
+        {
+            "file": "a.py",
+            "action": "modify",
+            "content": "\n".join(f"different_{i} = {i * 2}" for i in range(20)) + "\n",
+        }
+    ]
+
+    _print_changes(changes, project)
+
+    out = capsys.readouterr().out
+    assert "note:" in out
+    assert "a.py" in out
 
 
 def test_autonomous_plan_only_stops_before_coding(tmp_path, capsys):

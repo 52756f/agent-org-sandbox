@@ -42,7 +42,7 @@ def verify_research_contract(output: dict) -> tuple[bool, str]:
     return True, "contract: ok"
 
 
-def _scope_drift_note(file_name: str, target: str, new_content: str) -> str:
+def scope_drift_note(file_name: str, target: str, new_content: str) -> str:
     """Informational only — never fails the contract. Flags a "modify" that
     rewrote most of an existing file, so a human at Checkpoint 2 or the
     orchestrator's next-round review doesn't have to spot it by eye alone.
@@ -101,7 +101,7 @@ def verify_code_contract(output: dict, project_path: str) -> tuple[bool, str]:
             if not ok:
                 return False, f"quality: {message}"
             if change["action"] == "modify":
-                note = _scope_drift_note(change["file"], target, content)
+                note = scope_drift_note(change["file"], target, content)
                 if note:
                     notes.append(note)
 
