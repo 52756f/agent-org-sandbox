@@ -374,6 +374,67 @@ def test_from_dict_sanitizes_redacted_usage():
     assert state.usage_records[0]["usage"]["completion_tokens"] == 5
 
 
+def test_repeated_failed_self_assessment_escalates_for_human_review(tmp_path):
+    decisions = [
+        {
+            "thought": "r1",
+            "assessment": {"pass": False, "reason": "Gemini and DeepSeek disagree on root cause"},
+            "action": "delegate_research",
+            "args": {"task": "one"},
+        },
+        {
+            "thought": "r2",
+            "assessment": {"pass": False, "reason": "still unresolved"},
+            "action": "delegate_research",
+            "args": {"task": "two"},
+        },
+        {
+            "thought": "r3",
+            "assessment": {"pass": False, "reason": "still unresolved"},
+            "action": "delegate_research",
+            "args": {"task": "three"},
+        },
+    ]
+
+    state = _run(
+        tmp_path,
+        decisions,
+        budget=Budget(max_agent_calls=10, max_iterations=10, max_identical_actions=10, max_failed_assessments=2),
+    )
+
+    assert state.status == "aborted"
+    assert "failed self-assessment" in state.abort_reason
+    assert "still unresolved" in state.abort_reason
+    assert len(state.history) == 2
+
+
+def test_missing_assessment_breaks_the_failed_assessment_streak(tmp_path):
+    decisions = [
+        {
+            "thought": "r1",
+            "assessment": {"pass": False, "reason": "x"},
+            "action": "delegate_research",
+            "args": {"task": "one"},
+        },
+        {"thought": "r2", "action": "delegate_research", "args": {"task": "two"}},  # no assessment at all
+        {
+            "thought": "r3",
+            "assessment": {"pass": False, "reason": "y"},
+            "action": "delegate_research",
+            "args": {"task": "three"},
+        },
+        {"thought": "done", "action": "finish", "args": {"report": "ok", "outcome": "partial"}},
+    ]
+
+    state = _run(
+        tmp_path,
+        decisions,
+        budget=Budget(max_agent_calls=10, max_iterations=10, max_identical_actions=10, max_failed_assessments=2),
+    )
+
+    assert state.status == "done"  # the missing assessment in r2 reset the streak, so 2 never accumulated
+
+
 def _state_with_two_patches(tmp_path):
     project = tmp_path / "project"
     project.mkdir()

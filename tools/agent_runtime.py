@@ -47,6 +47,7 @@ class Budget:
     max_cost_usd: float = config.AUTONOMOUS_MAX_COST_USD
     max_runtime_seconds: int = config.AUTONOMOUS_MAX_RUNTIME_SECONDS
     max_identical_actions: int = config.AUTONOMOUS_MAX_IDENTICAL_ACTIONS
+    max_failed_assessments: int = config.AUTONOMOUS_MAX_FAILED_ASSESSMENTS
     max_plan_rejections: int = config.AUTONOMOUS_MAX_PLAN_REJECTIONS
 
 
@@ -679,6 +680,7 @@ def run_autonomous(
     last_key = None
     repeated = 0
     consecutive_errors = 0
+    consecutive_failed_assessments = 0
 
     while state.status == "running":
         elapsed = time.monotonic() - started
@@ -731,6 +733,21 @@ def run_autonomous(
         if repeated > budget.max_identical_actions:
             state.status = "aborted"
             state.abort_reason = f"repeated identical action: {action}"
+            break
+
+        assessment = decision.get("assessment")
+        if isinstance(assessment, dict) and assessment.get("pass") is False:
+            consecutive_failed_assessments += 1
+        else:
+            consecutive_failed_assessments = 0
+        if consecutive_failed_assessments > budget.max_failed_assessments:
+            state.status = "aborted"
+            last_reason = assessment.get("reason") if isinstance(assessment, dict) else ""
+            state.abort_reason = (
+                f"repeated failed self-assessment ({consecutive_failed_assessments} rounds in a "
+                f"row) — possible contradictory agent results, needs human review. "
+                f"Last reason: {last_reason}"
+            )
             break
 
         try:
