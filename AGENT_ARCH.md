@@ -186,7 +186,7 @@ FIX INSTRUCTIONS:
 |-------|------|------|---------|------|
 | OrchestratorAgent | Read / Glob / Grep | read | Projektstruktur und relevante Dateien laden | low |
 | OrchestratorAgent | Bash (`git log`, `git status`) | read | Projekt-/Git-Kontext für den Plan | low |
-| OrchestratorAgent | `call_gemini` | API-Tool | Detail-Prompt + Dateipfade an Gemini senden | medium — braucht `GEMINI_API_KEY` |
+| OrchestratorAgent | `call_gemini` | API-Tool | Detail-Prompt + Dateipfade an Gemini senden | medium — braucht `GOOGLE_API_KEY` (+ optional `GOOGLE_MODEL`) |
 | OrchestratorAgent | `call_deepseek` | API-Tool | Detail-Prompt + Kontext an DeepSeek senden | medium — braucht `DEEPSEEK_API_KEY` |
 | ResearcherAgent (Gemini) | eigenes Read-Tool | read | Liest die vom Orchestrator benannten Projektdateien selbst | low |
 | CoderAgent (DeepSeek) | eigenes Write-Tool | write | Code-Änderungen ins Projekt schreiben | high — **HITL-Pflicht vor Ausführung** |
@@ -334,7 +334,7 @@ Output: Audit-Report + angewendete Fixes  |  gescaffoldetes Projekt
 ```
 Phase 1 — Foundation
   [ ] Claude-Code-Skill-Grundgerüst anlegen (SKILL.md für /superhirn)
-  [ ] GEMINI_API_KEY / DEEPSEEK_API_KEY als Umgebungsvariablen einrichten
+  [ ] GOOGLE_API_KEY / DEEPSEEK_API_KEY als Umgebungsvariablen einrichten (bereits in ~/.bashrc vorhanden)
   [ ] State-Schema definieren (state/schema.py) + Session-JSON-Logging
   [ ] call_gemini.py und call_deepseek.py als schlanke API-Wrapper schreiben
   [ ] Mock-Antworten für beide Wrapper zum Testen der Orchestrierungslogik
@@ -403,7 +403,7 @@ superhirn/
 
 ```python
 # config.py
-GEMINI_MODEL = "gemini-2.5-pro"
+GOOGLE_MODEL = os.environ.get("GOOGLE_MODEL", "gemini-2.5-pro")  # env var already in use
 DEEPSEEK_MODEL = "deepseek-coder"
 MAX_RETRIES = 1                     # retry once, then HITL
 GEMINI_TIMEOUT = 60                 # seconds
@@ -425,7 +425,7 @@ REQUIRE_PATH_WHITELIST = True        # DeepSeek darf project_path nie verlassen
 | Gemini halluziniert Research-Findings (erfundene Quellen) | Medium | Medium | GeminiResearchVerifier prüft Nachvollziehbarkeit der Quelle; bei Zweifel FAIL + Retry mit Hinweis |
 | Gemini-/DeepSeek-API-Ausfall oder Rate-Limit | Medium | Medium | Timeout + Exponential Backoff; bei wiederholtem Fehler HITL-Eskalation statt Endlos-Retry |
 | Mensch genehmigt Write ungeprüft (Checkpoint-Fatigue bei vielen Dateien) | Low | High | Diff-Anzeige muss pro Datei einzeln ablehnbar sein (Edit-Option in Checkpoint 2), nicht nur Alles-oder-Nichts |
-| API-Key-Leak (GEMINI_API_KEY/DEEPSEEK_API_KEY) | Low | High | Keys ausschließlich über Umgebungsvariablen, nie im Code/Log; Session-JSON-Logs dürfen Keys nicht enthalten |
+| API-Key-Leak (GOOGLE_API_KEY/DEEPSEEK_API_KEY) | Low | High | Keys ausschließlich über Umgebungsvariablen, nie im Code/Log; Session-JSON-Logs dürfen Keys nicht enthalten |
 
 ---
 
