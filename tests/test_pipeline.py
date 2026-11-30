@@ -1,5 +1,6 @@
 import pytest
 
+import config
 import tools.pipeline as pipeline_module
 from tools.pipeline import (
     HitlPending,
@@ -249,8 +250,16 @@ def test_run_pipeline_returns_usage_records_for_cost_tracking(tmp_path):
     )
 
     assert result["usage_records"] == [
-        {"provider": "gemini", "usage": result["research"]["output"]["usage"]},
-        {"provider": "deepseek", "usage": result["code"]["output"]["usage"]},
+        {
+            "provider": "gemini",
+            "model": config.google_model_for("audit"),
+            "usage": result["research"]["output"]["usage"],
+        },
+        {
+            "provider": "deepseek",
+            "model": config.DEEPSEEK_MODEL,
+            "usage": result["code"]["output"]["usage"],
+        },
     ]
     accumulate(result["usage_records"])  # must not raise
 

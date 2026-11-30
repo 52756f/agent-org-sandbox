@@ -1,3 +1,4 @@
+import config
 from tools.apply_changes import apply_changes
 from tools.call_deepseek import call_deepseek
 from tools.call_gemini import call_gemini
@@ -178,8 +179,16 @@ def run_pipeline(
         mock=mock,
     )
     usage_records = [
-        {"provider": "gemini", "usage": research["output"]["usage"]},
-        {"provider": "deepseek", "usage": code["output"]["usage"]},
+        {
+            "provider": "gemini",
+            "model": research["output"].get("model", config.google_model_for(task_type)),
+            "usage": research["output"]["usage"],
+        },
+        {
+            "provider": "deepseek",
+            "model": code["output"].get("model", config.DEEPSEEK_MODEL),
+            "usage": code["output"]["usage"],
+        },
     ]
     return {
         "research": research,

@@ -7,11 +7,32 @@ def test_normalize_gemini_usage_maps_known_fields():
         "prompt_tokens": 120,
         "completion_tokens": 40,
         "total_tokens": 160,
+        "reasoning_tokens": 0,
     }
 
 
 def test_normalize_gemini_usage_defaults_missing_fields_to_zero():
-    assert normalize_gemini_usage({}) == {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
+    assert normalize_gemini_usage({}) == {
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "total_tokens": 0,
+        "reasoning_tokens": 0,
+    }
+
+
+def test_normalize_gemini_usage_folds_thinking_tokens_into_completion():
+    raw = {
+        "promptTokenCount": 120,
+        "candidatesTokenCount": 40,
+        "thoughtsTokenCount": 30,
+        "totalTokenCount": 190,
+    }
+    assert normalize_gemini_usage(raw) == {
+        "prompt_tokens": 120,
+        "completion_tokens": 70,
+        "total_tokens": 190,
+        "reasoning_tokens": 30,
+    }
 
 
 def test_normalize_openai_usage_maps_known_fields():

@@ -1,0 +1,12 @@
+{
+  "checkpoint": "code_escalation",
+  "payload": {
+    "last_output": {
+      "proposed_changes": [],
+      "write_executed": false,
+      "error": "ValueError: DeepSeek response was truncated (finish_reason=length); raise DEEPSEEK_MAX_TOKENS and retry"
+    },
+    "verdict": "worker error: ValueError: DeepSeek response was truncated (finish_reason=length); raise DEEPSEEK_MAX_TOKENS and retry",
+    "attempts": 2
+  }
+}

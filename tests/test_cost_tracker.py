@@ -1,29 +1,56 @@
-from tools.cost_tracker import PRICING_PER_1K_TOKENS_USD, accumulate, estimate_cost_usd
+from tools.cost_tracker import (
+    MODEL_PRICING_PER_1M_USD,
+    PROVIDER_FALLBACK_PER_1M_USD,
+    accumulate,
+    estimate_cost_usd,
+)
 
 
-def test_estimate_cost_matches_the_declared_rate_table():
-    usage = {"prompt_tokens": 1000, "completion_tokens": 1000, "total_tokens": 2000}
-    rates = PRICING_PER_1K_TOKENS_USD["gemini"]
+def _million_tokens():
+    return {"prompt_tokens": 1_000_000, "completion_tokens": 1_000_000, "total_tokens": 2_000_000}
 
-    cost = estimate_cost_usd("gemini", usage)
 
-    assert cost == rates["prompt"] + rates["completion"]
+def test_estimate_cost_uses_verified_model_rate():
+    rates = MODEL_PRICING_PER_1M_USD["gemini-4-hydrogen"]
+
+    cost = estimate_cost_usd("gemini", _million_tokens(), model="gemini-4-hydrogen")
+
+    assert cost == rates["input"] + rates["output"]
+
+
+def test_estimate_cost_falls_back_for_unknown_model():
+    rates = PROVIDER_FALLBACK_PER_1M_USD["gemini"]
+
+    cost = estimate_cost_usd("gemini", _million_tokens(), model="gemini-3.6-flash")
+
+    assert cost == rates["input"] + rates["output"]
 
 
 def test_estimate_cost_zero_for_zero_usage():
-    assert estimate_cost_usd("deepseek", {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}) == 0.0
+    usage = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
+    assert estimate_cost_usd("deepseek", usage, model="deepseek-v4-pro") == 0.0
 
 
 def test_accumulate_sums_tokens_and_cost_across_records():
     records = [
-        {"provider": "gemini", "usage": {"prompt_tokens": 1000, "completion_tokens": 0, "total_tokens": 1000}},
-        {"provider": "deepseek", "usage": {"prompt_tokens": 500, "completion_tokens": 500, "total_tokens": 1000}},
+        {
+            "provider": "gemini",
+            "model": "gemini-4-hydrogen",
+            "usage": {"prompt_tokens": 1_000_000, "completion_tokens": 0, "total_tokens": 1_000_000},
+        },
+        {
+            "provider": "deepseek",
+            "model": "deepseek-v4-pro",
+            "usage": {"prompt_tokens": 500_000, "completion_tokens": 500_000, "total_tokens": 1_000_000},
+        },
     ]
 
     totals = accumulate(records)
 
-    assert totals["prompt_tokens"] == 1500
-    assert totals["completion_tokens"] == 500
-    assert totals["total_tokens"] == 2000
-    expected_cost = estimate_cost_usd("gemini", records[0]["usage"]) + estimate_cost_usd("deepseek", records[1]["usage"])
-    assert totals["estimated_cost_usd"] == expected_cost
+    assert totals["prompt_tokens"] == 1_500_000
+    assert totals["completion_tokens"] == 500_000
+    assert totals["total_tokens"] == 2_000_000
+    expected = estimate_cost_usd(
+        "gemini", records[0]["usage"], model="gemini-4-hydrogen"
+    ) + estimate_cost_usd("deepseek", records[1]["usage"], model="deepseek-v4-pro")
+    assert totals["estimated_cost_usd"] == expected

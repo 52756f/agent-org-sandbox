@@ -2,11 +2,19 @@ def normalize_gemini_usage(raw: dict) -> dict:
     """Gemini's generateContent response carries usageMetadata with these field
     names; normalized here to the same shape as normalize_openai_usage so
     cost_tracker doesn't need to know which provider a record came from.
+
+    Thinking tokens are billed as output, but Gemini reports them separately in
+    ``thoughtsTokenCount`` instead of including them in ``candidatesTokenCount``.
+    They are folded into ``completion_tokens`` and kept separately so cost
+    estimates do not silently undercount reasoning.
     """
+    visible = raw.get("candidatesTokenCount", 0)
+    thoughts = raw.get("thoughtsTokenCount", 0)
     return {
         "prompt_tokens": raw.get("promptTokenCount", 0),
-        "completion_tokens": raw.get("candidatesTokenCount", 0),
+        "completion_tokens": visible + thoughts,
         "total_tokens": raw.get("totalTokenCount", 0),
+        "reasoning_tokens": thoughts,
     }
 
 

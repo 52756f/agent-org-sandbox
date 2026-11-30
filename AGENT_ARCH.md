@@ -424,7 +424,12 @@ superhirn/
 
 ```python
 # config.py
-GOOGLE_MODEL = os.environ.get("GOOGLE_MODEL", "gemini-pro-latest")  # env var already in use
+GOOGLE_MODEL_BY_TASK = {  # optional global override: GOOGLE_MODEL
+    "audit": os.environ.get("GOOGLE_MODEL_AUDIT", "gemini-4-carbon"),
+    "new_project": os.environ.get("GOOGLE_MODEL_NEW_PROJECT", "gemini-4-neon"),
+}
+GOOGLE_MODEL_FALLBACK = os.environ.get("GOOGLE_MODEL_FALLBACK", "gemini-4-hydrogen")
+GOOGLE_THINKING_LEVEL = os.environ.get("GOOGLE_THINKING_LEVEL", "high")
 DEEPSEEK_MODEL = os.environ.get("DEEPSEEK_MODEL", "deepseek-v4-pro")
 MAX_RETRIES = 1                     # retry once, then HITL
 GEMINI_TIMEOUT = 60                 # seconds

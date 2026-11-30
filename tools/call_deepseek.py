@@ -141,4 +141,5 @@ def call_deepseek(
 
     parsed["write_executed"] = False  # never trust the model's own claim
     parsed["usage"] = normalize_openai_usage(response.get("usage", {}))
+    parsed["model"] = response.get("model", config.DEEPSEEK_MODEL)
     return parsed

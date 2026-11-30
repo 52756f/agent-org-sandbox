@@ -3,6 +3,7 @@ import urllib.error
 import pytest
 
 import tools.call_gemini as call_gemini_module
+import config
 from tools.call_gemini import call_gemini
 
 
@@ -65,6 +66,7 @@ def test_real_mode_sends_prompt_and_parses_model_json(monkeypatch):
     assert "Suche nach schwachen Hashfunktionen" in str(captured["payload"])
     assert "import hashlib" in str(captured["payload"])
     assert captured["payload"]["generationConfig"]["temperature"] == 0
+    assert captured["payload"]["generationConfig"]["thinkingConfig"]["thinkingLevel"] == config.GOOGLE_THINKING_LEVEL
 
 
 def test_real_mode_raises_on_malformed_model_output(monkeypatch):
@@ -94,6 +96,29 @@ def test_real_mode_404_explains_retired_model_and_suggests_alias(monkeypatch):
 
     with pytest.raises(ValueError, match="gemini-pro-latest"):
         call_gemini(detail_prompt="x", project_files=[], task_type="audit", mock=False)
+
+
+def test_real_mode_routes_model_by_task(monkeypatch):
+    monkeypatch.setenv("GOOGLE_API_KEY", "fake-key-for-test")
+    monkeypatch.setattr(config, "GOOGLE_MODEL", None)
+    monkeypatch.setattr(
+        config,
+        "GOOGLE_MODEL_BY_TASK",
+        {"audit": "gemini-4-carbon", "new_project": "gemini-4-neon"},
+    )
+    urls = []
+
+    def fake_post_json(url, payload, headers, timeout):
+        urls.append(url)
+        return {"candidates": [{"content": {"parts": [{"text": '{"findings": [], "summary": "ok"}'}]}}]}
+
+    monkeypatch.setattr(call_gemini_module, "_post_json", fake_post_json)
+
+    call_gemini(detail_prompt="x", project_files=[], task_type="audit", mock=False)
+    call_gemini(detail_prompt="x", project_files=[], task_type="new_project", mock=False)
+
+    assert "gemini-4-carbon" in urls[0]
+    assert "gemini-4-neon" in urls[1]
 
 
 def test_real_mode_retries_transient_network_error_then_succeeds(monkeypatch):
@@ -133,9 +158,19 @@ def test_real_mode_includes_normalized_usage_from_response(monkeypatch):
 
     result = call_gemini(detail_prompt="x", project_files=[], task_type="audit", mock=False)
 
-    assert result["usage"] == {"prompt_tokens": 50, "completion_tokens": 10, "total_tokens": 60}
+    assert result["usage"] == {
+        "prompt_tokens": 50,
+        "completion_tokens": 10,
+        "total_tokens": 60,
+        "reasoning_tokens": 0,
+    }
 
 
 def test_mock_mode_includes_zeroed_usage():
     result = call_gemini(detail_prompt="x", project_files=[], task_type="audit", mock=True)
-    assert result["usage"] == {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
+    assert result["usage"] == {
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "total_tokens": 0,
+        "reasoning_tokens": 0,
+    }

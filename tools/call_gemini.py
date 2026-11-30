@@ -69,13 +69,16 @@ def call_gemini(
     if not api_key:
         raise RuntimeError("GOOGLE_API_KEY is not set — cannot call Gemini in non-mock mode")
 
-    model = config.GOOGLE_MODEL
+    model = config.google_model_for(task_type)
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
 
     prompt = _build_prompt(detail_prompt, project_files, task_type, project_context)
+    generation_config = {"temperature": 0, "responseMimeType": "application/json"}
+    if config.GOOGLE_THINKING_LEVEL:
+        generation_config["thinkingConfig"] = {"thinkingLevel": config.GOOGLE_THINKING_LEVEL}
     payload = {
         "contents": [{"parts": [{"text": prompt}]}],
-        "generationConfig": {"temperature": 0, "responseMimeType": "application/json"},
+        "generationConfig": generation_config,
     }
 
     try:
@@ -111,4 +114,5 @@ def call_gemini(
         ) from e
 
     parsed["usage"] = normalize_gemini_usage(response.get("usageMetadata", {}))
+    parsed["model"] = response.get("modelVersion", model)
     return parsed

@@ -49,7 +49,11 @@ Steht ein `export` *nach* diesem Block, wird er von jedem nicht-interaktiven She
    ```bash
    export GOOGLE_API_KEY="..."
    export DEEPSEEK_API_KEY="..."
-export GOOGLE_MODEL="gemini-pro-latest"   # optional — Code hat diesen Default
+export GOOGLE_MODEL_AUDIT="gemini-4-carbon"         # Audit: tiefe Verifikation
+export GOOGLE_MODEL_NEW_PROJECT="gemini-4-neon"     # neues Projekt: Multi-File
+export GOOGLE_MODEL_FALLBACK="gemini-4-hydrogen"    # sonst: schnell/günstig
+export GOOGLE_THINKING_LEVEL="high"                 # low | medium | high | xhigh
+# export GOOGLE_MODEL="..."   # optionaler globaler Override für alle Task-Typen
    ```
 3. In `~/.bashrc` **vor** dem `case $- in ... return;; esac`-Block einfügen:
    ```bash
@@ -87,7 +91,7 @@ pip3 install --break-system-packages pytest   # oder: venv anlegen und dort inst
 python3 -m pytest -q
 ```
 
-Sollte `72 passed` zeigen (Stand: DeepSeek-Delegations-Fix). Läuft komplett ohne
+Sollte `77 passed` zeigen (Stand: DeepSeek-Delegations-Fix). Läuft komplett ohne
 echte API-Keys — alle Tests arbeiten mit Mocks.
 
 ## 7. Erster echter Lauf

@@ -22,6 +22,9 @@ Deine Aufgabe: Projekt laden, planen, delegieren, verifizieren, synthetisieren.
 1. **Projekt laden.** `project_path` aus dem Prompt bestimmen, mit Read/Glob/Grep
    und `git log`/`git status` (Bash) genug Kontext holen, um einen Plan zu schreiben.
    `task_type` bestimmen: `audit` oder `new_project`.
+   Das Researcher-Modell wird daraus geroutet: `audit` → `gemini-4-carbon`
+   (tiefe Verifikation), `new_project` → `gemini-4-neon` (Multi-File-Reasoning),
+   sonst `gemini-4-hydrogen`. `GOOGLE_MODEL` ist ein optionaler globaler Override.
 
 2. **Plan erstellen.** Schritte, welcher Agent (Gemini/DeepSeek) pro Schritt,
    Reihenfolge/Abhängigkeiten, betroffene Dateien (geschätzt). Audit und
@@ -71,9 +74,10 @@ Deine Aufgabe: Projekt laden, planen, delegieren, verifizieren, synthetisieren.
    redaktiert automatisch jeden Key, der nach `api_key`/`token`/`secret`/`password`
    aussieht, also lieber den ganzen `result`-Dict übergeben als selbst zu filtern.
    Kosten: `tools/cost_tracker.py::accumulate(result["usage_records"])` gibt
-   Tokens + eine *grobe Schätzung* in USD zurück (Preistabelle ist ein Platzhalter,
-   siehe Kommentar in `cost_tracker.py` — nicht für echtes Budget-Tracking verlassen,
-   ohne die Rates vorher zu prüfen). Im Report kurz erwähnen, nicht verstecken.
+   Tokens und eine USD-Schätzung zurück. Die Gemini-4-Raten (Carbon/Neon/Hydrogen/
+   3.5-Flash-Lite) sind in `cost_tracker.py` hinterlegt; unbekannte Modelle und
+   DeepSeek nutzen Fallback-Schätzungen. Carbons Preis ist eine Promo bis
+   2026-11-30 — danach die Rate prüfen. Im Report kurz erwähnen, nicht verstecken.
 
 ## Guardrails
 
