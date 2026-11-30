@@ -21,6 +21,7 @@ import config
 from tools.call_deepseek import call_deepseek_json
 from tools.context import load_project_context, search_project_files
 from tools.cost_tracker import accumulate
+from tools.path_safety import PathEscapeError, resolve_project_path
 from tools.pipeline import (
     execute_write,
     run_code_step,
@@ -48,6 +49,7 @@ class Budget:
     max_cost_usd: float = config.AUTONOMOUS_MAX_COST_USD
     max_runtime_seconds: int = config.AUTONOMOUS_MAX_RUNTIME_SECONDS
     max_identical_actions: int = config.AUTONOMOUS_MAX_IDENTICAL_ACTIONS
+    max_failed_assessments: int = config.AUTONOMOUS_MAX_FAILED_ASSESSMENTS
     max_plan_rejections: int = config.AUTONOMOUS_MAX_PLAN_REJECTIONS
 
 
@@ -81,6 +83,7 @@ class AgentState:
     plan_approved: bool = False
     plan_feedback: str = ""
     plan_rejections: int = 0
+    plan_scope_files: list[str] = field(default_factory=list)
     research: list[dict] = field(default_factory=list)
     patches: list[dict] = field(default_factory=list)
     applied_patches: list[int] = field(default_factory=list)
@@ -108,6 +111,7 @@ class AgentState:
             "plan_approved": self.plan_approved,
             "plan_feedback": self.plan_feedback,
             "plan_rejections": self.plan_rejections,
+            "plan_scope_files": self.plan_scope_files,
             "research": self.research,
             "patches": [{"task": p["task"], "changes": p["changes"]} for p in self.patches],
             "applied_patches": self.applied_patches,
@@ -142,6 +146,7 @@ class AgentState:
         state.plan_approved = bool(data.get("plan_approved"))
         state.plan_feedback = data.get("plan_feedback", "")
         state.plan_rejections = int(data.get("plan_rejections") or 0)
+        state.plan_scope_files = list(data.get("plan_scope_files") or [])
         state.research = list(data.get("research") or [])
         state.patches = [
             {"task": patch.get("task", ""), "changes": list(patch.get("changes") or [])}
@@ -202,6 +207,11 @@ def validate_agent_plan(plan: dict) -> tuple[bool, str]:
             return False, f"plan: invalid agent {step.get('agent')!r}"
         if not isinstance(step.get("goal"), str) or not step["goal"].strip():
             return False, f"plan: step {step.get('step')} has no goal"
+        files = step.get("files")
+        if files is not None and (
+            not isinstance(files, list) or not all(isinstance(f, str) for f in files)
+        ):
+            return False, f"plan: step {step.get('step')} 'files' must be a list of strings"
     return True, "plan: ok"
 
 
@@ -279,6 +289,25 @@ def _pending_patches(state: AgentState) -> list[int]:
     ]
 
 
+def _resolve_for_scope(path: str, project_path: str) -> str:
+    """Normalizes a path for scope comparison (./app.py, src//x.py, an absolute
+    path inside the project, and the plain relative form must all compare
+    equal). Falls back to the raw string on an escaping/invalid path — that
+    case is already rejected separately by verify_code_contract.
+    """
+    try:
+        return resolve_project_path(path, project_path)
+    except (PathEscapeError, TypeError, ValueError):
+        return path
+
+
+def _files_outside_plan_scope(files: list[str], state: AgentState) -> list[str]:
+    if not state.plan_scope_files:
+        return []
+    scope = {_resolve_for_scope(p, state.project_path) for p in state.plan_scope_files}
+    return [f for f in files if _resolve_for_scope(f, state.project_path) not in scope]
+
+
 def _history_digest(state: AgentState) -> str:
     if not state.history:
         return "(noch keine Aktionen)"
@@ -328,7 +357,7 @@ WERKZEUGE (genau eines waehlen):
 - delegate_coding: args={{"task": str, "files": [str]}}. Erst nach approved Plan erlaubt.
 - search_files: args={{"query": str, "files": [str] (optional, Default: REPO-DATEIEN)}}. Read-only Volltextsuche ueber Dateiinhalte; kostenlos (kein Modell-/API-Call, zaehlt nicht gegen das Agent-Call-Budget).
 - discard_patch: args={{"patch_index": int, "reason": str}}. Verwirft einen unvollstaendigen/duplizierten Patch.
-- submit_plan: args={{"plan": {{"summary": str, "steps": [{{"step": int, "agent": "gemini"|"deepseek", "goal": str, "detail_prompt": str}}], "open_questions": [str]}}}}. HITL-Checkpoint 1.
+- submit_plan: args={{"plan": {{"summary": str, "steps": [{{"step": int, "agent": "gemini"|"deepseek", "goal": str, "detail_prompt": str, "files": [str]}}], "open_questions": [str]}}}}. HITL-Checkpoint 1. Die "files" pro Schritt legen den Schreib-Scope fest: delegate_coding darf danach nur noch Dateien aus dieser Menge anfassen.
 - submit_changes: args={{"patch_index": int}}. HITL-Checkpoint 2; schreibt erst nach Freigabe. Bei mehreren offenen Patches ist patch_index Pflicht.
 - finish: args={{"report": str, "outcome": "solved"|"partial"|"blocked"}}. Abschluss.
 - abort: args={{"reason": str}}. Abbruch.
@@ -503,6 +532,9 @@ def _execute_action(state: AgentState, decision: dict, hitl, *, mock: bool) -> d
         files = args.get("files") or state.project_files
         if not isinstance(files, list):
             return {"error": "args.files must be a list"}
+        # Scope is enforced on what the coder actually proposes to write, not on
+        # args.files (which also carries read-only context like affected tests
+        # per the REGELN below — restricting it would block legitimate reads).
         result = run_code_step(
             task,
             _research_bundle(state),
@@ -515,6 +547,16 @@ def _execute_action(state: AgentState, decision: dict, hitl, *, mock: bool) -> d
         contract_ok, contract_message = verify_code_contract(output, state.project_path)
         _record_usage(state, output, "deepseek", config.DEEPSEEK_CODER_MODEL)
         changes = output.get("proposed_changes") or []
+        outside = _files_outside_plan_scope([c.get("file") for c in changes], state)
+        if outside:
+            return {
+                "error": "scope_expansion_blocked",
+                "files_outside_plan": outside,
+                "hint": (
+                    "call submit_plan again with these files included before the "
+                    "coder can propose changes to them"
+                ),
+            }
         state.patches.append({"task": task, "output": output, "changes": changes})
         return {
             "patch_index": len(state.patches) - 1,
@@ -563,9 +605,15 @@ def _execute_action(state: AgentState, decision: dict, hitl, *, mock: bool) -> d
             ok, message = validate_agent_plan(final_plan)
             if not ok:
                 return {"error": f"edited plan invalid: {message}"}
+            scope: list[str] = []
+            for step in final_plan.get("steps") or []:
+                for path in step.get("files") or []:
+                    if path not in scope:
+                        scope.append(path)
             state.plan = final_plan
             state.plan_approved = True
             state.plan_feedback = ""
+            state.plan_scope_files = scope
             return {"plan_approved": True, "plan": final_plan}
         state.plan_rejections += 1
         state.plan_feedback = decision_hitl.feedback or "Plan abgelehnt."
@@ -691,6 +739,7 @@ def run_autonomous(
     last_key = None
     repeated = 0
     consecutive_errors = 0
+    consecutive_failed_assessments = 0
 
     while state.status == "running":
         elapsed = time.monotonic() - started
@@ -743,6 +792,21 @@ def run_autonomous(
         if repeated > budget.max_identical_actions:
             state.status = "aborted"
             state.abort_reason = f"repeated identical action: {action}"
+            break
+
+        assessment = decision.get("assessment")
+        if isinstance(assessment, dict) and assessment.get("pass") is False:
+            consecutive_failed_assessments += 1
+        else:
+            consecutive_failed_assessments = 0
+        if consecutive_failed_assessments > budget.max_failed_assessments:
+            state.status = "aborted"
+            last_reason = assessment.get("reason") if isinstance(assessment, dict) else ""
+            state.abort_reason = (
+                f"repeated failed self-assessment ({consecutive_failed_assessments} rounds in a "
+                f"row) — possible contradictory agent results, needs human review. "
+                f"Last reason: {last_reason}"
+            )
             break
 
         try:

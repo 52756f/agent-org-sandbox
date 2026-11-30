@@ -39,6 +39,21 @@ def _coding(*args, **kwargs):
     }
 
 
+def _coding_targeting(*files, action="create"):
+    def _fake(*args, **kwargs):
+        return {
+            "output": {
+                "proposed_changes": [{"file": f, "action": action, "content": "x = 2\n"} for f in files],
+                "write_executed": False,
+                "usage": {"prompt_tokens": 20, "completion_tokens": 10, "total_tokens": 30},
+                "model": "coder-model",
+            },
+            "attempts": 1,
+            "verdict": {"pass": True, "message": "ok"},
+        }
+    return _fake
+
+
 def _actions(*items):
     return ScriptedDecisionMaker(list(items))
 
@@ -89,6 +104,53 @@ def test_validate_agent_plan_rejects_invalid_agent():
     )
     assert ok is False
     assert "agent" in message
+
+
+def test_validate_agent_plan_accepts_step_with_files_list():
+    ok, message = validate_agent_plan(
+        {"steps": [{"step": 1, "agent": "deepseek", "goal": "fix", "files": ["app.py"]}]}
+    )
+    assert ok is True, message
+
+
+def test_validate_agent_plan_rejects_non_list_files():
+    ok, message = validate_agent_plan(
+        {"steps": [{"step": 1, "agent": "deepseek", "goal": "fix", "files": "app.py"}]}
+    )
+    assert ok is False
+    assert "files" in message
+
+
+def test_validate_agent_plan_rejects_non_string_items_in_files():
+    ok, message = validate_agent_plan(
+        {"steps": [{"step": 1, "agent": "deepseek", "goal": "fix", "files": [5]}]}
+    )
+    assert ok is False
+    assert "files" in message
+
+
+def test_submit_plan_with_malformed_files_is_rejected_and_leaves_plan_unapproved(tmp_path):
+    decisions = [
+        {
+            "thought": "bad plan",
+            "action": "submit_plan",
+            "args": {
+                "plan": {
+                    "summary": "x",
+                    "steps": [
+                        {"step": 1, "agent": "deepseek", "goal": "fix", "detail_prompt": "f", "files": "app.py"},
+                    ],
+                }
+            },
+        },
+        {"thought": "done", "action": "finish", "args": {"report": "ok", "outcome": "blocked"}},
+    ]
+
+    state = _run(tmp_path, decisions)
+
+    assert "files" in state.history[0]["result"]["error"]
+    assert state.plan_approved is False
+    assert state.plan_scope_files == []
 
 
 def test_full_flow_research_plan_coding_write_finish(monkeypatch, tmp_path):
@@ -374,6 +436,67 @@ def test_from_dict_sanitizes_redacted_usage():
     assert state.usage_records[0]["usage"]["completion_tokens"] == 5
 
 
+def test_repeated_failed_self_assessment_escalates_for_human_review(tmp_path):
+    decisions = [
+        {
+            "thought": "r1",
+            "assessment": {"pass": False, "reason": "Gemini and DeepSeek disagree on root cause"},
+            "action": "delegate_research",
+            "args": {"task": "one"},
+        },
+        {
+            "thought": "r2",
+            "assessment": {"pass": False, "reason": "still unresolved"},
+            "action": "delegate_research",
+            "args": {"task": "two"},
+        },
+        {
+            "thought": "r3",
+            "assessment": {"pass": False, "reason": "still unresolved"},
+            "action": "delegate_research",
+            "args": {"task": "three"},
+        },
+    ]
+
+    state = _run(
+        tmp_path,
+        decisions,
+        budget=Budget(max_agent_calls=10, max_iterations=10, max_identical_actions=10, max_failed_assessments=2),
+    )
+
+    assert state.status == "aborted"
+    assert "failed self-assessment" in state.abort_reason
+    assert "still unresolved" in state.abort_reason
+    assert len(state.history) == 2
+
+
+def test_missing_assessment_breaks_the_failed_assessment_streak(tmp_path):
+    decisions = [
+        {
+            "thought": "r1",
+            "assessment": {"pass": False, "reason": "x"},
+            "action": "delegate_research",
+            "args": {"task": "one"},
+        },
+        {"thought": "r2", "action": "delegate_research", "args": {"task": "two"}},  # no assessment at all
+        {
+            "thought": "r3",
+            "assessment": {"pass": False, "reason": "y"},
+            "action": "delegate_research",
+            "args": {"task": "three"},
+        },
+        {"thought": "done", "action": "finish", "args": {"report": "ok", "outcome": "partial"}},
+    ]
+
+    state = _run(
+        tmp_path,
+        decisions,
+        budget=Budget(max_agent_calls=10, max_iterations=10, max_identical_actions=10, max_failed_assessments=2),
+    )
+
+    assert state.status == "done"  # the missing assessment in r2 reset the streak, so 2 never accumulated
+
+
 def _state_with_two_patches(tmp_path):
     project = tmp_path / "project"
     project.mkdir()
@@ -497,3 +620,192 @@ def test_search_files_requires_non_empty_query(tmp_path):
     state = _run(tmp_path, decisions)
 
     assert "query" in state.history[0]["result"]["error"]
+
+
+def test_delegate_coding_blocked_when_coder_output_targets_file_outside_plan_scope(monkeypatch, tmp_path):
+    # The model can request narrow args.files and still have the coder propose
+    # a change elsewhere; the guard must judge what was actually proposed, not
+    # what was requested. This also proves the guard isn't bypassable under
+    # --yes (AutoApproveHitl): there's no human in this loop to catch it either.
+    monkeypatch.setattr(runtime, "run_code_step", _coding_targeting("other.py"))
+    decisions = [
+        {
+            "thought": "plan",
+            "action": "submit_plan",
+            "args": {
+                "plan": {
+                    "summary": "fix app.py only",
+                    "steps": [
+                        {"step": 1, "agent": "deepseek", "goal": "fix", "detail_prompt": "f", "files": ["app.py"]},
+                    ],
+                }
+            },
+        },
+        {"thought": "code", "action": "delegate_coding", "args": {"task": "fix", "files": ["app.py"]}},
+        {"thought": "done", "action": "finish", "args": {"report": "blocked", "outcome": "blocked"}},
+    ]
+
+    state = _run(tmp_path, decisions, hitl=AutoApproveHitl())
+
+    assert state.history[1]["result"]["error"] == "scope_expansion_blocked"
+    assert state.history[1]["result"]["files_outside_plan"] == ["other.py"]
+    assert state.patches == []
+
+
+def test_delegate_coding_allowed_within_approved_plan_scope(monkeypatch, tmp_path):
+    monkeypatch.setattr(runtime, "run_code_step", _coding)
+    decisions = [
+        {
+            "thought": "plan",
+            "action": "submit_plan",
+            "args": {
+                "plan": {
+                    "summary": "fix app.py",
+                    "steps": [
+                        {"step": 1, "agent": "deepseek", "goal": "fix", "detail_prompt": "f", "files": ["app.py"]},
+                    ],
+                }
+            },
+        },
+        {"thought": "code", "action": "delegate_coding", "args": {"task": "fix", "files": ["app.py"]}},
+        {"thought": "write", "action": "submit_changes", "args": {}},
+        {"thought": "done", "action": "finish", "args": {"report": "ok", "outcome": "solved"}},
+    ]
+
+    state = _run(tmp_path, decisions)
+
+    assert "error" not in state.history[1]["result"]
+    assert state.applied_patches == [0]
+
+
+def test_resubmitting_plan_with_wider_scope_lifts_the_block(monkeypatch, tmp_path):
+    # The coder always proposes other.py: outside the narrow v1 scope (blocked),
+    # inside the widened v2 scope (allowed) — isolates the scope check itself.
+    monkeypatch.setattr(runtime, "run_code_step", _coding_targeting("other.py"))
+    decisions = [
+        {
+            "thought": "plan v1",
+            "action": "submit_plan",
+            "args": {
+                "plan": {
+                    "summary": "fix app.py only",
+                    "steps": [
+                        {"step": 1, "agent": "deepseek", "goal": "fix", "detail_prompt": "f", "files": ["app.py"]},
+                    ],
+                }
+            },
+        },
+        {
+            "thought": "scope creep",
+            "action": "delegate_coding",
+            "args": {"task": "fix", "files": ["app.py", "other.py"]},
+        },
+        {
+            "thought": "plan v2",
+            "action": "submit_plan",
+            "args": {
+                "plan": {
+                    "summary": "fix app.py and other.py",
+                    "steps": [
+                        {
+                            "step": 1,
+                            "agent": "deepseek",
+                            "goal": "fix",
+                            "detail_prompt": "f",
+                            "files": ["app.py", "other.py"],
+                        },
+                    ],
+                }
+            },
+        },
+        {"thought": "code", "action": "delegate_coding", "args": {"task": "fix", "files": ["app.py", "other.py"]}},
+        {"thought": "write", "action": "submit_changes", "args": {}},
+        {"thought": "done", "action": "finish", "args": {"report": "ok", "outcome": "solved"}},
+    ]
+
+    state = _run(tmp_path, decisions)
+
+    assert state.history[1]["result"]["error"] == "scope_expansion_blocked"
+    assert "error" not in state.history[3]["result"]
+    assert state.applied_patches == [0]
+
+
+def test_plan_scope_is_the_union_of_files_across_all_steps(monkeypatch, tmp_path):
+    # Coder output targets b.py, declared only on step 2 — proves the union
+    # across all steps is what's enforced, not just the first step's files.
+    monkeypatch.setattr(runtime, "run_code_step", _coding_targeting("b.py"))
+    decisions = [
+        {
+            "thought": "plan",
+            "action": "submit_plan",
+            "args": {
+                "plan": {
+                    "summary": "two steps, one without declared files",
+                    "steps": [
+                        {"step": 1, "agent": "gemini", "goal": "research", "detail_prompt": "r"},
+                        {
+                            "step": 2,
+                            "agent": "deepseek",
+                            "goal": "fix",
+                            "detail_prompt": "f",
+                            "files": ["a.py", "b.py"],
+                        },
+                    ],
+                }
+            },
+        },
+        {"thought": "code", "action": "delegate_coding", "args": {"task": "fix", "files": ["b.py"]}},
+        {"thought": "done", "action": "finish", "args": {"report": "ok", "outcome": "solved"}},
+    ]
+
+    state = _run(tmp_path, decisions)
+
+    assert "error" not in state.history[1]["result"]
+
+
+def test_delegate_research_is_not_restricted_by_plan_scope(monkeypatch, tmp_path):
+    monkeypatch.setattr(runtime, "run_research_step", _research)
+    decisions = [
+        {
+            "thought": "plan",
+            "action": "submit_plan",
+            "args": {
+                "plan": {
+                    "summary": "fix app.py only",
+                    "steps": [
+                        {"step": 1, "agent": "deepseek", "goal": "fix", "detail_prompt": "f", "files": ["app.py"]},
+                    ],
+                }
+            },
+        },
+        {
+            "thought": "look elsewhere",
+            "action": "delegate_research",
+            "args": {"task": "investigate", "files": ["unrelated.py"]},
+        },
+        {"thought": "done", "action": "finish", "args": {"report": "ok", "outcome": "solved"}},
+    ]
+
+    state = _run(tmp_path, decisions)
+
+    assert "error" not in state.history[1]["result"]
+
+
+def test_resumed_session_without_plan_scope_files_leaves_guard_inactive(tmp_path):
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "app.py").write_text("x = 1\n")
+    state = runtime.AgentState.from_dict(
+        {
+            "user_prompt": "fix",
+            "task_type": "audit",
+            "project_path": str(project),
+            "project_files": ["app.py"],
+            "plan": {"summary": "p", "steps": [{"step": 1, "agent": "deepseek", "goal": "fix"}]},
+            "plan_approved": True,
+            # no "plan_scope_files" key at all — simulates a session JSON from before this plan
+        },
+        {"app.py": "x = 1\n"},
+    )
+
+    assert state.plan_scope_files == []
