@@ -353,11 +353,16 @@ Phase 2 — Agents
       nicht als deterministischer Code — hier sinnvoll nur als Prompt-Eval, nicht als pytest-Unit-Test)
 
 Phase 3 — Orchestration
-  [ ] Dispatch-Logik verdrahten: Plan → Gemini → Verifier → DeepSeek → Verifier → Write
-  [ ] Retry-Logik (1x Retry mit Fix-Instructions, dann HITL)
-  [ ] HITL Checkpoint 1 (Plan) und Checkpoint 2 (Write) implementieren
-  [ ] End-to-End-Test mit Mock-Projekt: Audit-Durchlauf
-  [ ] End-to-End-Test mit Mock-Projekt: Neues-Projekt-Durchlauf
+  [x] Dispatch-Logik verdrahten: Plan → Gemini → Verifier → DeepSeek → Verifier → Write
+      (tools/pipeline.py: run_pipeline + execute_write; Contract-Checks automatisiert,
+      Spec/Quality/Consistency bleiben Claudes Reasoning-Job laut SKILL.md)
+  [x] Retry-Logik (1x Retry mit Fix-Instructions, dann HITL — HitlPending-Exception
+      mit checkpoint="research_escalation"/"code_escalation")
+  [x] HITL Checkpoint 1 (Plan) und Checkpoint 2 (Write) implementieren
+      (HitlPending("plan", ...) / HitlPending("write", ...) — kein Blocking im Code,
+      der aufrufende Claude-Turn IST der Pause)
+  [x] End-to-End-Test mit Mock-Projekt: Audit-Durchlauf (modifiziert bestehende Datei)
+  [x] End-to-End-Test mit Mock-Projekt: Neues-Projekt-Durchlauf (legt neue Datei an)
 
 Phase 4 — Production hardening
   [x] Echte Gemini-/DeepSeek-API-Calls statt Mocks (urllib-basiert, kein SDK-Dependency —
@@ -385,7 +390,10 @@ superhirn/
 ├── tools/
 │   ├── call_gemini.py              ← Gemini-API-Wrapper (Research-Rolle, eigenes Read-Tool)
 │   ├── call_deepseek.py            ← DeepSeek-API-Wrapper (Coder-Rolle, eigenes Read-/Write-Tool)
-│   └── verify_code.py              ← Lint/Syntax-Check für DeepSeekCoderVerifier
+│   ├── verify_code.py              ← Lint/Syntax-Check für DeepSeekCoderVerifier
+│   ├── path_safety.py              ← ensure_within() — Hard Gate gegen Pfad-Escapes
+│   ├── apply_changes.py            ← einzige Stelle, die nach Checkpoint 2 tatsächlich schreibt
+│   └── pipeline.py                 ← run_pipeline/execute_write — Dispatch, Contract-Verify, Retry, HITL-Signale
 │
 ├── state/
 │   └── schema.py                   ← SuperhirnState (TypedDict, Dokumentation der Session-JSON-Form)

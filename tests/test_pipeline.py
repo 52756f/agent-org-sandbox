@@ -1,0 +1,213 @@
+import pytest
+
+import tools.pipeline as pipeline_module
+from tools.pipeline import (
+    HitlPending,
+    execute_write,
+    run_code_step,
+    run_pipeline,
+    run_research_step,
+    verify_code_contract,
+    verify_research_contract,
+)
+
+
+# --- contract checkers -------------------------------------------------
+
+def test_verify_research_contract_accepts_well_shaped_output():
+    ok, _ = verify_research_contract({"findings": [{"topic": "a", "finding": "b", "source": "c", "relevance": "d"}], "summary": "s"})
+    assert ok is True
+
+
+def test_verify_research_contract_rejects_missing_summary():
+    ok, message = verify_research_contract({"findings": []})
+    assert ok is False
+    assert "summary" in message
+
+
+def test_verify_code_contract_accepts_well_shaped_output(tmp_path):
+    project = tmp_path / "project"
+    project.mkdir()
+    output = {
+        "proposed_changes": [
+            {"file": str(project / "a.py"), "action": "modify", "diff_or_content": "x = 1\n"}
+        ],
+        "write_executed": False,
+    }
+    ok, _ = verify_code_contract(output, str(project))
+    assert ok is True
+
+
+def test_verify_code_contract_rejects_path_escaping_project(tmp_path):
+    project = tmp_path / "project"
+    project.mkdir()
+    output = {
+        "proposed_changes": [
+            {"file": str(tmp_path / "outside.py"), "action": "modify", "diff_or_content": "x = 1\n"}
+        ],
+        "write_executed": False,
+    }
+    ok, message = verify_code_contract(output, str(project))
+    assert ok is False
+    assert "escapes" in message.lower() or "outside" in message.lower()
+
+
+def test_verify_code_contract_rejects_invalid_syntax(tmp_path):
+    project = tmp_path / "project"
+    project.mkdir()
+    output = {
+        "proposed_changes": [
+            {"file": str(project / "a.py"), "action": "modify", "diff_or_content": "def broken(\n"}
+        ],
+        "write_executed": False,
+    }
+    ok, message = verify_code_contract(output, str(project))
+    assert ok is False
+
+
+# --- retry logic ---------------------------------------------------------
+
+def test_run_research_step_succeeds_first_try_in_mock_mode():
+    result = run_research_step("Suche Best Practices", ["app.py"], "audit", mock=True)
+    assert result["attempts"] == 1
+    assert result["verdict"]["pass"] is True
+
+
+def test_run_research_step_retries_once_then_succeeds(monkeypatch):
+    calls = []
+
+    def flaky_call_gemini(detail_prompt, project_files, task_type, mock=False):
+        calls.append(detail_prompt)
+        if len(calls) == 1:
+            return {"findings": []}  # missing summary -> contract fail
+        return {"findings": [], "summary": "ok on retry"}
+
+    monkeypatch.setattr(pipeline_module, "call_gemini", flaky_call_gemini)
+
+    result = run_research_step("Suche Best Practices", ["app.py"], "audit", mock=True)
+
+    assert result["attempts"] == 2
+    assert "FIX INSTRUCTIONS" in calls[1]
+
+
+def test_run_research_step_escalates_to_hitl_after_exhausting_retries(monkeypatch):
+    monkeypatch.setattr(pipeline_module, "call_gemini", lambda *a, **kw: {"findings": []})
+
+    with pytest.raises(HitlPending) as exc_info:
+        run_research_step("Suche Best Practices", ["app.py"], "audit", mock=True)
+
+    assert exc_info.value.checkpoint == "research_escalation"
+
+
+def test_run_code_step_escalates_when_proposed_path_always_escapes(monkeypatch, tmp_path):
+    project = tmp_path / "project"
+    project.mkdir()
+
+    def always_escaping(detail_prompt, research_findings, project_files, project_path, mock=False):
+        return {"proposed_changes": [{"file": str(tmp_path / "evil.py"), "action": "create", "diff_or_content": "x=1\n"}], "write_executed": False}
+
+    monkeypatch.setattr(pipeline_module, "call_deepseek", always_escaping)
+
+    with pytest.raises(HitlPending) as exc_info:
+        run_code_step("Fixe etwas", {"summary": "n/a"}, ["app.py"], str(project), mock=True)
+
+    assert exc_info.value.checkpoint == "code_escalation"
+
+
+# --- HITL gates -----------------------------------------------------------
+
+def test_run_pipeline_blocks_until_plan_approved(tmp_path):
+    project = tmp_path / "project"
+    project.mkdir()
+
+    with pytest.raises(HitlPending) as exc_info:
+        run_pipeline(
+            user_prompt="Audit das Projekt",
+            task_type="audit",
+            project_path=str(project),
+            project_files=["app.py"],
+            plan_approved=False,
+            mock=True,
+        )
+
+    assert exc_info.value.checkpoint == "plan"
+
+
+def test_run_pipeline_runs_research_and_code_once_plan_approved(tmp_path):
+    project = tmp_path / "project"
+    project.mkdir()
+
+    result = run_pipeline(
+        user_prompt="Audit das Projekt",
+        task_type="audit",
+        project_path=str(project),
+        project_files=["app.py"],
+        plan_approved=True,
+        mock=True,
+    )
+
+    assert result["research"]["output"]["summary"]
+    assert result["code"]["output"]["write_executed"] is False
+    assert not (project / "app.py").exists()  # no write without checkpoint 2
+
+
+def test_execute_write_blocks_until_write_approved(tmp_path):
+    project = tmp_path / "project"
+    project.mkdir()
+    changes = [{"file": str(project / "app.py"), "action": "create", "diff_or_content": "x = 1\n"}]
+
+    with pytest.raises(HitlPending) as exc_info:
+        execute_write(changes, str(project), write_approved=False)
+
+    assert exc_info.value.checkpoint == "write"
+    assert not (project / "app.py").exists()
+
+
+def test_execute_write_applies_changes_once_approved(tmp_path):
+    project = tmp_path / "project"
+    project.mkdir()
+    changes = [{"file": str(project / "app.py"), "action": "create", "diff_or_content": "x = 1\n"}]
+
+    applied = execute_write(changes, str(project), write_approved=True)
+
+    assert applied == [str((project / "app.py").resolve())]
+    assert (project / "app.py").read_text() == "x = 1\n"
+
+
+# --- end-to-end with a mock project ---------------------------------------
+
+def test_e2e_audit_flow_modifies_existing_file(tmp_path):
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "app.py").write_text("insecure = True\n")
+
+    result = run_pipeline(
+        user_prompt="Audit das Projekt",
+        task_type="audit",
+        project_path=str(project),
+        project_files=["app.py"],
+        plan_approved=True,
+        mock=True,
+    )
+    applied = execute_write(result["code"]["output"]["proposed_changes"], str(project), write_approved=True)
+
+    assert applied == [str((project / "app.py").resolve())]
+    assert "mock fix" in (project / "app.py").read_text()
+
+
+def test_e2e_new_project_flow_creates_new_file(tmp_path):
+    project = tmp_path / "project"
+    project.mkdir()
+
+    result = run_pipeline(
+        user_prompt="Erstelle ein neues Projekt",
+        task_type="new_project",
+        project_path=str(project),
+        project_files=[],
+        plan_approved=True,
+        mock=True,
+    )
+    applied = execute_write(result["code"]["output"]["proposed_changes"], str(project), write_approved=True)
+
+    assert applied == [str((project / "app" / "new_file.py").resolve())]
+    assert (project / "app" / "new_file.py").exists()
