@@ -369,11 +369,16 @@ Phase 4 — Production hardening
       pip-Install war im Sandbox-Python "externally managed" und blockiert; bei Bedarf später
       auf google-genai/openai-SDK umstellen, dafür wäre ein venv nötig)
   [x] Timeout pro API-Call (60s Gemini, 90s DeepSeek für Code-Generierung)
-  [ ] Exponential Backoff bei API-Fehlern
-  [ ] Session-Logging für jeden Lauf (sessions/<timestamp>.json) zur Nachvollziehbarkeit
+  [x] Exponential Backoff bei API-Fehlern (tools/retry.py — nur transiente Fehler:
+      Timeouts/URLError + HTTP 429/5xx; 401/403 und andere Exceptions sofort durchreichen)
+  [x] Session-Logging für jeden Lauf (tools/session_log.py — redaktiert automatisch jeden
+      Key, der nach api_key/token/secret/password aussieht, bevor geschrieben wird)
   [x] Pfad-Whitelist-Check hart absichern (tools/path_safety.py + apply_changes prüfen jeden
       Pfad vor jedem Write, All-or-Nothing pro Batch)
-  [ ] Kosten-Tracking: Tokens/Calls pro Lauf für Gemini und DeepSeek loggen
+  [x] Kosten-Tracking: Tokens/Calls pro Lauf für Gemini und DeepSeek loggen
+      (tools/usage.py normalisiert, tools/cost_tracker.py summiert + schätzt USD —
+      Preistabelle ist PLATZHALTER, vor echtem Budget-Tracking gegen die aktuellen
+      Preisseiten von Google/DeepSeek prüfen)
 ```
 
 ---
@@ -393,7 +398,11 @@ superhirn/
 │   ├── verify_code.py              ← Lint/Syntax-Check für DeepSeekCoderVerifier
 │   ├── path_safety.py              ← ensure_within() — Hard Gate gegen Pfad-Escapes
 │   ├── apply_changes.py            ← einzige Stelle, die nach Checkpoint 2 tatsächlich schreibt
-│   └── pipeline.py                 ← run_pipeline/execute_write — Dispatch, Contract-Verify, Retry, HITL-Signale
+│   ├── pipeline.py                 ← run_pipeline/execute_write — Dispatch, Contract-Verify, Retry, HITL-Signale
+│   ├── retry.py                    ← call_with_backoff() — Exponential Backoff für transiente API-Fehler
+│   ├── usage.py                    ← normalisiert Gemini-/DeepSeek-Token-Usage auf ein gemeinsames Schema
+│   ├── cost_tracker.py             ← estimate_cost_usd()/accumulate() — Platzhalter-Preistabelle!
+│   └── session_log.py              ← write_session_log() — JSON-Log pro Lauf, redaktiert Secrets automatisch
 │
 ├── state/
 │   └── schema.py                   ← SuperhirnState (TypedDict, Dokumentation der Session-JSON-Form)

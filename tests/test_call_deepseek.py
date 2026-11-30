@@ -1,3 +1,5 @@
+import urllib.error
+
 import pytest
 
 import tools.call_deepseek as call_deepseek_module
@@ -82,3 +84,53 @@ def test_real_mode_raises_on_malformed_model_output(monkeypatch):
             project_path="/tmp/some-project",
             mock=False,
         )
+
+
+def test_real_mode_retries_transient_network_error_then_succeeds(monkeypatch):
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "fake-key-for-test")
+    monkeypatch.setattr("time.sleep", lambda s: None)
+    calls = []
+
+    def flaky_post_json(url, payload, headers, timeout):
+        calls.append(1)
+        if len(calls) < 2:
+            raise urllib.error.HTTPError(url, 503, "Service Unavailable", {}, None)
+        return {"choices": [{"message": {"content": '{"proposed_changes": []}'}}]}
+
+    monkeypatch.setattr(call_deepseek_module, "_post_json", flaky_post_json)
+
+    result = call_deepseek(
+        detail_prompt="irrelevant",
+        research_findings=None,
+        project_files=[],
+        project_path="/tmp/some-project",
+        mock=False,
+    )
+
+    assert result["proposed_changes"] == []
+    assert len(calls) == 2
+
+
+def test_real_mode_includes_normalized_usage_from_response(monkeypatch):
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "fake-key-for-test")
+
+    def fake_post_json(url, payload, headers, timeout):
+        return {
+            "choices": [{"message": {"content": '{"proposed_changes": []}'}}],
+            "usage": {"prompt_tokens": 70, "completion_tokens": 30, "total_tokens": 100},
+        }
+
+    monkeypatch.setattr(call_deepseek_module, "_post_json", fake_post_json)
+
+    result = call_deepseek(
+        detail_prompt="x", research_findings=None, project_files=[], project_path="/tmp/p", mock=False
+    )
+
+    assert result["usage"] == {"prompt_tokens": 70, "completion_tokens": 30, "total_tokens": 100}
+
+
+def test_mock_mode_includes_zeroed_usage():
+    result = call_deepseek(
+        detail_prompt="x", research_findings=None, project_files=[], project_path="/tmp/p", mock=True
+    )
+    assert result["usage"] == {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}

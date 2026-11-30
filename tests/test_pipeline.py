@@ -151,6 +151,28 @@ def test_run_pipeline_runs_research_and_code_once_plan_approved(tmp_path):
     assert not (project / "app.py").exists()  # no write without checkpoint 2
 
 
+def test_run_pipeline_returns_usage_records_for_cost_tracking(tmp_path):
+    from tools.cost_tracker import accumulate
+
+    project = tmp_path / "project"
+    project.mkdir()
+
+    result = run_pipeline(
+        user_prompt="Audit das Projekt",
+        task_type="audit",
+        project_path=str(project),
+        project_files=["app.py"],
+        plan_approved=True,
+        mock=True,
+    )
+
+    assert result["usage_records"] == [
+        {"provider": "gemini", "usage": result["research"]["output"]["usage"]},
+        {"provider": "deepseek", "usage": result["code"]["output"]["usage"]},
+    ]
+    accumulate(result["usage_records"])  # must not raise
+
+
 def test_execute_write_blocks_until_write_approved(tmp_path):
     project = tmp_path / "project"
     project.mkdir()

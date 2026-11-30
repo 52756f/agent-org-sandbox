@@ -3,6 +3,9 @@ import os
 import re
 import urllib.request
 
+from tools.retry import call_with_backoff
+from tools.usage import normalize_gemini_usage
+
 
 def _post_json(url: str, payload: dict, headers: dict, timeout: int) -> dict:
     """The only network-touching line in this module — tests monkeypatch this,
@@ -35,6 +38,7 @@ def call_gemini(detail_prompt: str, project_files: list[str], task_type: str, mo
                 }
             ],
             "summary": f"Mock research summary covering {len(project_files)} file(s).",
+            "usage": normalize_gemini_usage({}),
         }
 
     api_key = os.environ.get("GOOGLE_API_KEY")
@@ -53,10 +57,15 @@ def call_gemini(detail_prompt: str, project_files: list[str], task_type: str, mo
     )
     payload = {"contents": [{"parts": [{"text": prompt}]}]}
 
-    response = _post_json(url, payload, {"Content-Type": "application/json"}, timeout=60)
+    response = call_with_backoff(
+        lambda: _post_json(url, payload, {"Content-Type": "application/json"}, timeout=60)
+    )
 
     try:
         text = response["candidates"][0]["content"]["parts"][0]["text"]
-        return _extract_json_block(text)
+        parsed = _extract_json_block(text)
     except (KeyError, IndexError, json.JSONDecodeError) as e:
         raise ValueError(f"Gemini returned a response GeminiResearchVerifier's contract check would reject: {e}") from e
+
+    parsed["usage"] = normalize_gemini_usage(response.get("usageMetadata", {}))
+    return parsed

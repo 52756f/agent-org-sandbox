@@ -57,9 +57,14 @@ Deine Aufgabe: Projekt laden, planen, delegieren, verifizieren, synthetisieren.
    `HitlPending("write", ...)` statt zu schreiben.
 
 7. **Report synthetisieren.** Bei Audit: Findings + angewendete Fixes. Bei
-   new_project: Zusammenfassung des gescaffoldeten Projekts. Session-Log unter
-   `sessions/<timestamp>.json` schreiben (Plan, Outputs, Verdicts, HITL-Entscheidungen
-   — niemals API-Keys hinein schreiben).
+   new_project: Zusammenfassung des gescaffoldeten Projekts.
+   `tools/session_log.py::write_session_log("sessions", state_dict)` schreiben —
+   redaktiert automatisch jeden Key, der nach `api_key`/`token`/`secret`/`password`
+   aussieht, also lieber den ganzen `result`-Dict übergeben als selbst zu filtern.
+   Kosten: `tools/cost_tracker.py::accumulate(result["usage_records"])` gibt
+   Tokens + eine *grobe Schätzung* in USD zurück (Preistabelle ist ein Platzhalter,
+   siehe Kommentar in `cost_tracker.py` — nicht für echtes Budget-Tracking verlassen,
+   ohne die Rates vorher zu prüfen). Im Report kurz erwähnen, nicht verstecken.
 
 ## Guardrails
 

@@ -3,6 +3,9 @@ import os
 import re
 import urllib.request
 
+from tools.retry import call_with_backoff
+from tools.usage import normalize_openai_usage
+
 
 def _post_json(url: str, payload: dict, headers: dict, timeout: int) -> dict:
     """The only network-touching line in this module — tests monkeypatch this,
@@ -41,6 +44,7 @@ def call_deepseek(
                 }
             ],
             "write_executed": False,
+            "usage": normalize_openai_usage({}),
         }
 
     api_key = os.environ.get("DEEPSEEK_API_KEY")
@@ -65,7 +69,7 @@ def call_deepseek(
         "Authorization": f"Bearer {api_key}",
     }
 
-    response = _post_json(url, payload, headers, timeout=90)
+    response = call_with_backoff(lambda: _post_json(url, payload, headers, timeout=90))
 
     try:
         text = response["choices"][0]["message"]["content"]
@@ -74,4 +78,5 @@ def call_deepseek(
         raise ValueError(f"DeepSeek returned a response DeepSeekCoderVerifier's contract check would reject: {e}") from e
 
     parsed["write_executed"] = False  # never trust the model's own claim
+    parsed["usage"] = normalize_openai_usage(response.get("usage", {}))
     return parsed

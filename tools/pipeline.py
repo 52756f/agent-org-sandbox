@@ -127,7 +127,11 @@ def run_pipeline(
     code = run_code_step(
         f"[{task_type}] {user_prompt}", research["output"], project_files, project_path, mock=mock
     )
-    return {"research": research, "code": code}
+    usage_records = [
+        {"provider": "gemini", "usage": research["output"]["usage"]},
+        {"provider": "deepseek", "usage": code["output"]["usage"]},
+    ]
+    return {"research": research, "code": code, "usage_records": usage_records}
 
 
 def execute_write(proposed_changes: list[dict], project_path: str, write_approved: bool) -> list[str]:
