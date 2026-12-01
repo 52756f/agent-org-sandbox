@@ -1,13 +1,20 @@
 import json
 import os
+import sys
 import urllib.request
 from typing import Callable
 
 import config
 from tools.context import format_context
+from tools.event_log import emit
 from tools.jsonutil import extract_json_object
 from tools.retry import call_with_backoff
 from tools.usage import normalize_openai_usage
+
+
+def _debug(message: str) -> None:
+    if os.environ.get("SUPERHIRN_DEBUG") == "1":
+        print(f"[superhirn][deepseek] {message}", file=sys.stderr)
 
 
 def _openai_tool_schemas(specs: list[dict]) -> list[dict]:
@@ -82,7 +89,14 @@ def _call_deepseek_with_tools(
                     arguments = json.loads(function.get("arguments") or "{}")
                 except json.JSONDecodeError:
                     arguments = {}
+                _debug(
+                    f"call_tool {key} args="
+                    + json.dumps(arguments, ensure_ascii=False, default=str)
+                )
+                emit("deepseek_tool_call", tool=key, arguments=arguments)
                 result = tool_executor(key, arguments)
+                _debug(f"tool_result {key}: {result[:1200]}")
+                emit("deepseek_tool_result", tool=key, result=result[:2000])
                 payload["messages"].append(
                     {
                         "role": "tool",
@@ -109,6 +123,7 @@ def _call_deepseek_with_tools(
             "DeepSeek returned empty message content (a reasoning model may have "
             "consumed the whole max_tokens budget)"
         )
+    _debug(f"raw_text={text}")
     try:
         parsed = extract_json_object(text)
     except ValueError as e:
@@ -117,6 +132,7 @@ def _call_deepseek_with_tools(
         ) from e
     parsed["usage"] = normalize_openai_usage(response.get("usage", {}))
     parsed["model"] = response.get("model", model)
+    emit("deepseek_response", model=parsed["model"], raw_text=text, parsed=parsed)
     return parsed
 
 
@@ -239,6 +255,7 @@ def call_deepseek_json(
             "consumed the whole max_tokens budget)"
         )
 
+    _debug(f"raw_text={text}")
     try:
         parsed = extract_json_object(text)
     except ValueError as e:
@@ -248,6 +265,7 @@ def call_deepseek_json(
 
     parsed["usage"] = normalize_openai_usage(response.get("usage", {}))
     parsed["model"] = response.get("model", model)
+    emit("deepseek_orchestrator_response", model=parsed["model"], raw_text=text, parsed=parsed)
     return parsed
 
 

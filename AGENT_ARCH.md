@@ -8,7 +8,7 @@
 
 | Field | Value |
 |-------|-------|
-| **Purpose** | Nutzer gibt per `superhirn.py` oder `/superhirn <prompt>` einen Auftrag (Codeaudit oder neues Projekt); der **DeepSeek-v4-Pro-Orchestrator** plant, prüft und berichtet, **Gemini** recherchiert, **DeepSeek Flash** schreibt den Code |
+| **Purpose** | Nutzer gibt per `superhirn.py` oder `/superhirn <prompt>` einen Auftrag (Codeaudit oder neues Projekt); der **DeepSeek-v4-Pro-Orchestrator** plant, prüft und berichtet, **GLM-5.3 über Hugging Face** recherchiert, **DeepSeek Flash** schreibt den Code |
 | **Trigger** | CLI-Aufruf `python3 superhirn.py ...` — Claude Code ist nur noch ein optionaler Launcher |
 | **Output** | Bei Audit: strukturierter Findings-Report + angewendete Fixes (nach Freigabe). Bei neuem Projekt: gescaffoldetes Projekt (nach Freigabe) |
 | **Framework** | Custom Implementation — Python-CLI, keine Agent-Framework-Abhängigkeit (kein LangGraph) |
@@ -19,9 +19,20 @@
 
 ---
 
+## Precision requirement (Geldverlust-Risiko)
+
+Superhirn steuert echte Trading-Systeme. Eine unvollständige Änderung — eine
+vergessene GUI-Datei, ein falsch zugewiesener Worker, ein Plan, der als
+"erledigt" markiert wird, obwohl Dateien fehlen — kostet direkt Geld. Deshalb
+gilt für jeden Lauf: **hochpräzise, ohne Ausnahme.** Die deterministischen
+Gates unten erzwingen das mechanisch; das Modell-Urteil allein reicht dafür
+nicht aus.
+
+---
+
 ## Why this framework
 
-Claude als Top-Level-Orchestrator war zu teuer: jede Planungs- und Prüfrunde lief über das teuerste Modell, obwohl die eigentliche Arbeit von Gemini und DeepSeek kommt. Der Umbau dreht die Rollen: **`deepseek-v4-pro` orchestriert** (Plan, Spec/Quality/Consistency-Review, Report), **`deepseek-flash` codet**, **Gemini recherchiert**. Alle drei sind externe APIs; ein Framework (LangGraph/CrewAI/AutoGen) würde hier nur Overhead ohne Mehrwert hinzufügen.
+Claude als Top-Level-Orchestrator war zu teuer: jede Planungs- und Prüfrunde lief über das teuerste Modell, obwohl die eigentliche Arbeit von Researcher und Coder kommt. Der Umbau dreht die Rollen: **`deepseek-v4-pro` orchestriert** (Plan, Spec/Quality/Consistency-Review, Report), **`deepseek-flash` codet**, **`zai-org/GLM-5.3` über Hugging Face recherchiert**. Alle drei sind externe APIs; ein Framework (LangGraph/CrewAI/AutoGen) würde hier nur Overhead ohne Mehrwert hinzufügen.
 
 **Key capability this system needs:** Ein günstiger Top-Level-Orchestrator mit Tool-Zugriff auf zwei Worker-APIs, plus deterministische Contract-Checks und HITL vor jedem Write.
 **Alternative considered:** Claude als Orchestrator beibehalten — abgelehnt wegen Kosten; Claude Code bleibt höchstens als duenner CLI-Launcher.
@@ -88,11 +99,11 @@ Der Orchestrator antwortet ausschließlich mit JSON:
 
 | Aktion | Args | Wirkung |
 |--------|------|---------|
-| `delegate_research` | `task`, `files` | Gemini read-only; Findings landen im Zustand |
+| `delegate_research` | `task`, `files` | Researcher read-only; Findings landen im Zustand |
 | `delegate_coding` | `task`, `files` | DeepSeek Flash; nur nach freigegebenem Plan; erzeugt Patch-Vorschlag |
-| `submit_plan` | `plan` | HITL Checkpoint 1; Approve/Reject/Edit + Feedback |
+| `submit_plan` | `plan` (mit `inventory.targets` bei audit) | HITL Checkpoint 1; Approve/Reject/Edit + Feedback |
 | `submit_changes` | `patch_index` | HITL Checkpoint 2; schreibt nur nach Freigabe |
-| `finish` | `report`, `outcome` | Abschluss mit `solved` / `partial` / `blocked` |
+| `finish` | `report`, `outcome` | Abschluss mit `solved` / `partial` / `blocked`; Done-Gate blockiert `solved` bei fehlenden Write-Scope-Dateien |
 | `abort` | `reason` | kontrollierter Abbruch |
 
 ### Loop-Guards (config.py / Env)
@@ -119,12 +130,38 @@ Session-Log — keine stille Endlosschleife.
 
 ---
 
+## Deterministic gates (Bestandsaufnahme → Plan → Definition of Done)
+
+Die modellbasierten Verifier reichen für ein Geldverlust-Risiko nicht aus:
+Ein Modell übersieht zuverlässig "es fehlen 5 Dateien", eine Rollenverwechslung
+oder einen als "solved" abgeschlossenen Lauf ohne vollständigen Write. Deshalb
+prüft die Runtime zusätzlich vier deterministische Gates (`tools/plan_gates.py`),
+vor `submit_plan` und vor `finish`.
+
+| Gate | Prüfung | Folge bei Fehler |
+|------|---------|------------------|
+| Role gate | Ein `gemini`-Schritt (historischer interner Researcher-Alias) darf kein Schreib-Ziel tragen | Plan abgelehnt |
+| Coder scope | Jeder `deepseek`-Schritt muss `files` nennen (sein Schreib-Scope) | Plan abgelehnt |
+| Inventory gate | Audit-Läufe brauchen `inventory.targets` (Bestandsaufnahme); der Coder-Scope muss alle `required`-Targets abdecken | Plan abgelehnt |
+| Done gate | `finish: solved` wird blockiert, solange nicht jede Write-Scope-Datei in `applied_files` steht | `solved` → `partial` erzwungen |
+
+Ablauf: **Bestandsaufnahme** (`inventory`) → **Plan-Checkpoint** (Scope deckt die
+Bestandsaufnahme ab, Rollen korrekt) → nach jedem Write gleicht die **Done-Gate**
+Plan-Scope gegen die tatsächlich geschriebenen Dateien ab. Ein Lauf darf nur mit
+`solved` enden, wenn dieser Abgleich lückenlos ist; sonst `partial` mit offener
+Liste.
+
+State-Erweiterung: `inventory`, `plan_write_scope_files`, `definition_of_done`
+(siehe `state/schema.py`).
+
+---
+
 ## Agent roster
 
 | Agent | Responsibility | Inputs | Outputs | Autonomy |
 |-------|---------------|--------|---------|---------|
 | OrchestratorAgent (**DeepSeek v4 Pro**, `superhirn.py`) | Autonome Schleife: bewertet Lage, wählt pro Runde ein Tool, delegiert Research/Coding, fordert Reviews an, passt den Plan an, entscheidet über Abschluss/Abbruch | User-Prompt + Projektdateien + Laufzustand | Tool-Aktionen, Plan, finaler Report | Entscheidet: Taskaufteilung, Routing, Verifikation, Iterationen · Eskaliert: an Human bei Plan-Freigabe und vor jedem Write |
-| ResearcherAgent (Gemini, via API) | Recherchiert Best Practices / Vulnerabilities (Audit) bzw. Architektur-Optionen (neues Projekt), mit eigenem Lesezugriff auf relevante Projektdateien | Detail-Prompt vom Orchestrator + Dateipfade | Strukturierter Research-Report | Entscheidet: wie recherchiert wird · Eskaliert: nichts, liefert nur Output |
+| ResearcherAgent (**GLM-5.3** via Hugging Face, Gemini als expliziter Fallback) | Recherchiert Best Practices / Vulnerabilities (Audit) bzw. Architektur-Optionen (neues Projekt), mit eigenem Lesezugriff auf relevante Projektdateien | Detail-Prompt vom Orchestrator + Dateipfade | Strukturierter Research-Report | Entscheidet: wie recherchiert wird · Eskaliert: nichts, liefert nur Output |
 | CoderAgent (**DeepSeek Flash**, via API) | Schreibt Audit-Fixes bzw. scaffoldet neues Projekt; liefert Dateiinhalte, jeder Write pausiert vor Ausführung | Detail-Prompt vom Orchestrator + ggf. Research-Report | Vorgeschlagene Code-Änderungen (vollständige Dateien), ausgeführt erst nach Freigabe | Entscheidet: Implementierung · Eskaliert: muss vor jedem Write auf Freigabe warten (Hard Gate) |
 | Human (HITL) | Prüft Plan und Code-Änderungen | Plan bzw. Diff/Dateiliste | Approve / Reject / Edit | Letzte Instanz |
 
@@ -148,10 +185,10 @@ Session-Log — keine stille Endlosschleife.
   "final_report": "string"
 }
 ```
-**Tools:** `call_gemini`, `call_deepseek_json` (Orchestrator-Modell), `run_research_step`, `run_code_step`, HITL-Pause
+**Tools:** `call_researcher`, `call_deepseek_json` (Orchestrator-Modell), `run_research_step`, `run_code_step`, HITL-Pause
 **Failure mode:** Projektpfad nicht ladbar → sofortiger Abbruch mit Fehlermeldung an Human, kein Dispatch an Worker.
 
-### ResearcherAgent (Gemini) — detail
+### ResearcherAgent (Hugging Face / GLM-5.3) — detail
 
 **Responsibility:** Ausschließlich das recherchieren, was der Detail-Prompt verlangt — mit eigenem Lesezugriff auf die vom Orchestrator benannten Projektdateien.
 **System prompt focus:** Reine Recherche-Rolle; strukturierte Findings-Liste mit Quelle/Begründung; keine Code-Vorschläge, keine Entscheidungen.
@@ -170,7 +207,7 @@ Session-Log — keine stille Endlosschleife.
   "summary": "string"
 }
 ```
-**Tools:** eigenes Read-Tool (read-only, nur auf übergebene Projektdateien), native Websuche von Gemini
+**Tools:** Projektkontext im Prompt sowie read-only MCP-Tools. Hugging Face/GLM besitzt keine integrierte Google-Suche; Webrecherche muss über MCP bereitgestellt werden.
 **Failure mode:** Keine relevanten Findings → explizit `findings: []` mit Begründung zurückgeben statt zu halluzinieren.
 
 ### CoderAgent (DeepSeek Flash) — detail
@@ -203,12 +240,12 @@ Session-Log — keine stille Endlosschleife.
 
 | Verifier | Guards | Contract check | Spec check | Quality bar | Consistency ref |
 |----------|--------|---------------|-----------|------------|----------------|
-| GeminiResearchVerifier | ResearcherAgent | `findings[]`, `summary` Pflichtfelder vorhanden | adressiert genau das Detail-Prompt-Thema; mind. 1 Finding pro Unterthema oder explizit leer | Relevanz-Score ≥ 70% (vom Orchestrator eingeschätzt), keine unbelegten Quellen | Muss zum geladenen Projekt-Kontext (Tech-Stack) passen |
-| DeepSeekCoderVerifier | CoderAgent | `proposed_changes[]` mit `file`/`action`/`content` (vollständiger Dateiinhalt, kein Diff), Pfade innerhalb `project_path` | ändert nur im Plan vorgesehene Dateien; setzt die Anforderung tatsächlich um; keine Löschung außerhalb des Scopes | syntaktisch valide (Lint/Parse-Check), folgt bestehenden Projekt-Konventionen | widerspricht nicht den Gemini-Findings (z. B. keine Reintroduktion einer gefundenen Vulnerability) |
+| ResearchVerifier | ResearcherAgent | `findings[]`, `summary` Pflichtfelder vorhanden | adressiert genau das Detail-Prompt-Thema; mind. 1 Finding pro Unterthema oder explizit leer | Relevanz-Score ≥ 70% (vom Orchestrator eingeschätzt), keine unbelegten Quellen | Muss zum geladenen Projekt-Kontext (Tech-Stack) passen |
+| DeepSeekCoderVerifier | CoderAgent | `proposed_changes[]` mit `file`/`action`/`content` (vollständiger Dateiinhalt, kein Diff), Pfade innerhalb `project_path` | ändert nur im Plan vorgesehene Dateien; setzt die Anforderung tatsächlich um; keine Löschung außerhalb des Scopes | syntaktisch valide (Lint/Parse-Check), folgt bestehenden Projekt-Konventionen | widerspricht nicht den Research-Findings (z. B. keine Reintroduktion einer gefundenen Vulnerability) |
 
 Beide Verifier laufen als Reasoning-Schritt des **DeepSeek-v4-Pro-Orchestrators** (`tools/orchestrator.py::review_output`); der mechanische Contract-Teil bleibt deterministisch in `tools/pipeline.py`. Kein separater Verifier-Agent nötig.
 
-### GeminiResearchVerifier — rubric detail
+### ResearchVerifier — rubric detail
 
 **Contract:** Output muss `findings` (Liste von Objekten mit `topic`, `finding`, `source`, `relevance`) und `summary` (string) enthalten.
 
@@ -248,7 +285,7 @@ FIX INSTRUCTIONS:
 
 **Quality bar:** Syntaktisch valide (automatisierter Lint/Parse-Check soweit möglich); folgt erkennbaren Projekt-Konventionen (Namensgebung, Formatierung).
 
-**Consistency:** Widerspricht nicht den Gemini-Findings aus demselben Lauf.
+**Consistency:** Widerspricht nicht den Research-Findings aus demselben Lauf.
 
 **External validation:** Lint/Syntax-Check-Skript (`tools/verify_code.py`) + Pfad-Whitelist-Check.
 
@@ -273,11 +310,11 @@ FIX INSTRUCTIONS:
 | Agent | Tool | Type | Purpose | Risk |
 |-------|------|------|---------|------|
 | OrchestratorAgent (DeepSeek v4 Pro) | `git ls-files` / Datei-Scan | read | Projektdateien für den Plan finden | low |
-| OrchestratorAgent | `call_gemini` | API-Tool | Detail-Prompt + Dateipfade an Gemini senden | medium — braucht `GOOGLE_API_KEY` (+ optional `GOOGLE_MODEL`) |
+| OrchestratorAgent | `call_researcher` | API-Tool | Detail-Prompt + Dateipfade an den konfigurierten Researcher senden | medium — braucht `HF_TOKEN` (oder `GOOGLE_API_KEY` beim Gemini-Fallback) |
 | OrchestratorAgent | `call_deepseek_json` | API-Tool | Plan/Review/Report über `deepseek-v4-pro` | medium — braucht `DEEPSEEK_API_KEY` |
-| ResearcherAgent (Gemini) | eigenes Read-Tool | read | Liest die vom Orchestrator benannten Projektdateien selbst | low |
+| ResearcherAgent | Projektkontext im Prompt | read | Liest die vom Orchestrator benannten Projektdateien | low |
 | Runtime | `call_mcp_tool` via `tools/mcp_client.py` | read/write (policy-gated) | Lokaler MCP-Client ruft erlaubte Tools; Ergebnisse fließen in Research-/Coding-Kontext | medium-high |
-| ResearcherAgent (Gemini) | MCP-Function-Calls | read (policy-gated) | Ruft erlaubte MCP-Tools während des eigenen Turns auf | medium |
+| ResearcherAgent | MCP-Function-Calls | read (policy-gated) | Ruft erlaubte MCP-Tools während des eigenen Turns auf | medium |
 | CoderAgent (DeepSeek Flash) | MCP-Function-Calls | read (policy-gated) | Ruft erlaubte MCP-Tools während des eigenen Turns auf; Writes bleiben HITL-gated | medium |
 | CoderAgent (DeepSeek Flash) | `call_deepseek` | API-Tool | vollständige Dateiinhalte vorschlagen | medium — braucht `DEEPSEEK_API_KEY` |
 | CoderAgent (DeepSeek Flash) | `apply_changes` (via `execute_write`) | write | Code-Änderungen ins Projekt schreiben | high — **HITL-Pflicht vor Ausführung** |
@@ -292,7 +329,7 @@ FIX INSTRUCTIONS:
 `mcp`-SDK mit MCP-Servern sprechen (`tools/mcp_client.py`). Die Worker-APIs
 erhalten die Ergebnisse als Kontext; eine strikte Policy in
 `tools/mcp_policy.py` erzwingt Default-Deny pro Agent, Server und Tool.
-Gemini und DeepSeek erhalten die erlaubten Tools als native Function-Calls;
+Der Researcher und DeepSeek erhalten die erlaubten Tools als native Function-Calls;
 `tools/mcp_tool_bridge.py` übersetzt MCP-Schemas und führt Calls lokal aus.
 
 ---
@@ -313,9 +350,12 @@ class SuperhirnState(TypedDict):
 
     # Orchestrator output
     plan: dict                       # Written by OrchestratorAgent
+    inventory: Optional[dict]        # Written by OrchestratorAgent — Bestandsaufnahme (audit: Pflicht)
+    plan_write_scope_files: list     # Written by OrchestratorAgent — Coder-Schreib-Scope (deepseek steps)
+    definition_of_done: Optional[dict]  # Written by Runtime — Done-Gate-Ergebnis bei finish
 
     # Worker outputs
-    research_output: Optional[dict]  # Written by ResearcherAgent (Gemini)
+    research_output: Optional[dict]  # Written by ResearcherAgent
     research_verdict: Optional[dict] # Written by OrchestratorAgent (Verifier-Rolle)
 
     code_output: Optional[dict]      # Written by CoderAgent (DeepSeek)
@@ -339,7 +379,7 @@ class SuperhirnState(TypedDict):
 | State key | Owner (writes) | Readers |
 |-----------|---------------|---------|
 | `plan` | OrchestratorAgent (DeepSeek v4 Pro) | ResearcherAgent, CoderAgent, Human |
-| `research_output` | ResearcherAgent (Gemini) | OrchestratorAgent |
+| `research_output` | ResearcherAgent | OrchestratorAgent |
 | `research_verdict` | OrchestratorAgent | CoderAgent (als Kontext), Human |
 | `code_output` | CoderAgent (DeepSeek Flash) | OrchestratorAgent, Human |
 | `code_verdict` | OrchestratorAgent | Human |
@@ -369,12 +409,12 @@ HITL Checkpoint 1 — Plan-Freigabe
     ▼
 OrchestratorAgent schreibt Detail-Prompt(s)
     │
-    ├──► ResearcherAgent (Gemini)
+    ├──► ResearcherAgent (Hugging Face / GLM-5.3)
     │        │ {findings, summary}
     │        ▼
     │    Orchestrator Review (DeepSeek v4 Pro)
     │        ├─ PASS ──► weiter an CoderAgent
-    │        └─ FAIL (Versuch 1) ──► Gemini retry mit Fix-Instructions
+    │        └─ FAIL (Versuch 1) ──► Researcher retry mit Fix-Instructions
     │                 └─ FAIL (Versuch 2) ──► Human: Findings manuell ergänzen/überspringen
     │
     ▼
@@ -406,9 +446,9 @@ Output: Audit-Report + angewendete Fixes  |  gescaffoldetes Projekt
 
 | Field | Value |
 |-------|-------|
-| **Location** | Nach Plan-Erstellung, vor jeder Delegation an Gemini/DeepSeek |
+| **Location** | Nach Plan-Erstellung, vor jeder Delegation an Researcher/DeepSeek |
 | **Trigger** | Immer — jeder Superhirn-Lauf braucht eine Plan-Freigabe |
-| **What human sees** | Vollständiger Plan: Schritte, welcher Agent (Gemini/DeepSeek) pro Schritt, Reihenfolge/Abhängigkeiten, betroffene Dateien (geschätzt) |
+| **What human sees** | Vollständiger Plan: Schritte, welcher Agent (Researcher/DeepSeek) pro Schritt, Reihenfolge/Abhängigkeiten, betroffene Dateien (geschätzt) |
 | **Actions available** | Approve / Reject / Edit (Plan direkt anpassen) |
 | **Timeout** | Kein automatischer Timeout — CLI-Session pausiert, bis der Mensch antwortet |
 | **State on enter** | `plan` gesetzt, `plan_approved: null` |
@@ -433,27 +473,27 @@ Output: Audit-Report + angewendete Fixes  |  gescaffoldetes Projekt
 ```
 Phase 1 — Foundation
   [x] Claude-Code-Skill-Grundgerüst anlegen (SKILL.md für /superhirn)
-  [x] GOOGLE_API_KEY / DEEPSEEK_API_KEY als Umgebungsvariablen einrichten (bereits in ~/.bashrc vorhanden)
+  [x] HF_TOKEN / DEEPSEEK_API_KEY als Umgebungsvariablen einrichten
   [x] State-Schema definieren (state/schema.py) — Session-JSON-Logging selbst noch offen (siehe Phase 4)
-  [x] call_gemini.py und call_deepseek.py als schlanke API-Wrapper schreiben
+  [x] call_huggingface.py, call_researcher.py und call_deepseek.py als schlanke API-Wrapper schreiben
   [x] Mock-Antworten für beide Wrapper zum Testen der Orchestrierungslogik
 
 Phase 2 — Agents
   [x] OrchestratorAgent-Logik in tools/orchestrator.py auf deepseek-v4-pro:
       Projekt laden, Plan erstellen, Reviews, Report
       SKILL.md ist nur noch ein duenner CLI-Launcher
-  [x] ResearcherAgent-Prompt-Template (Gemini) + eigenes Read-Tool-Wrapper
+  [x] Provider-neutrales ResearcherAgent-Prompt-Template + Projektkontext
       Output-Schema: findings[], summary
-  [x] GeminiResearchVerifier-Rubrik in tools/orchestrator.py
+  [x] ResearchVerifier-Rubrik in tools/orchestrator.py
   [x] CoderAgent-Prompt-Template (DeepSeek Flash) + API-Wrapper
       Output-Schema: proposed_changes[], write_executed
   [x] DeepSeekCoderVerifier-Rubrik in tools/orchestrator.py + tools/verify_code.py (Lint/Syntax-Check)
-  [x] Unit-Test: call_gemini/call_deepseek liefern erwartete Output-Shape (gegen Mocks UND gegen echte API-Antwort-Form)
+  [x] Unit-Test: call_huggingface/call_deepseek liefern erwartete Output-Shape (gegen Mocks UND simulierte API-Antworten)
   [x] Unit-Test: Plan-/Review-Contract erkennt gültige/ungültige Outputs korrekt
       (tests/test_orchestrator.py; die Modell-Rubrik selbst wird gemockt)
 
 Phase 3 — Orchestration
-  [x] Dispatch-Logik verdrahten: Plan → Gemini → Verifier → DeepSeek → Verifier → Write
+  [x] Dispatch-Logik verdrahten: Plan → Researcher → Verifier → DeepSeek → Verifier → Write
       (tools/pipeline.py: run_pipeline + execute_write; Contract-Checks automatisiert,
       Spec/Quality/Consistency laufen über tools/orchestrator.py auf deepseek-v4-pro)
   [x] Retry-Logik (1x Retry mit Fix-Instructions, dann HITL — HitlPending-Exception
@@ -465,17 +505,17 @@ Phase 3 — Orchestration
   [x] End-to-End-Test mit Mock-Projekt: Neues-Projekt-Durchlauf (legt neue Datei an)
 
 Phase 4 — Production hardening
-  [x] Echte Gemini-/DeepSeek-API-Calls statt Mocks (urllib-basiert, kein SDK-Dependency —
+  [x] Echte Hugging-Face-/DeepSeek-API-Calls statt Mocks (urllib-basiert, kein SDK-Dependency —
       pip-Install war im Sandbox-Python "externally managed" und blockiert; bei Bedarf später
       auf google-genai/openai-SDK umstellen, dafür wäre ein venv nötig)
-  [x] Timeout pro API-Call (180s Gemini, 300s DeepSeek für Code-Generierung)
+  [x] Timeout pro API-Call (300s Researcher/DeepSeek)
   [x] Exponential Backoff bei API-Fehlern (tools/retry.py — nur transiente Fehler:
       Timeouts/URLError + HTTP 429/5xx; 401/403 und andere Exceptions sofort durchreichen)
   [x] Session-Logging für jeden Lauf (tools/session_log.py — redaktiert automatisch jeden
       Key, der nach api_key/token/secret/password aussieht, bevor geschrieben wird)
   [x] Pfad-Whitelist-Check hart absichern (tools/path_safety.py + apply_changes prüfen jeden
       Pfad vor jedem Write, All-or-Nothing pro Batch)
-  [x] Kosten-Tracking: Tokens/Calls pro Lauf für Gemini und DeepSeek loggen
+  [x] Kosten-Tracking: Tokens/Calls pro Lauf für Researcher und DeepSeek loggen
       (tools/usage.py normalisiert, tools/cost_tracker.py summiert + schätzt USD —
       Preistabelle ist PLATZHALTER, vor echtem Budget-Tracking gegen die aktuellen
       Preisseiten von Google/DeepSeek prüfen)
@@ -507,7 +547,9 @@ superhirn/
 │           └── SKILL.md            ← nur noch Launcher: ruft superhirn.py auf, kein Claude-Reasoning
 │
 ├── tools/
-│   ├── call_gemini.py              ← Gemini-API-Wrapper (Research-Rolle, eigenes Read-Tool)
+│   ├── call_huggingface.py         ← Hugging-Face-Router-Wrapper (Haupt-Researcher)
+│   ├── call_researcher.py          ← Provider-Routing (Hugging Face / Gemini)
+│   ├── call_gemini.py              ← optionaler Gemini-Fallback
 │   ├── call_deepseek.py            ← DeepSeek-API-Wrapper (Flash=Coder, V4 Pro=Orchestrator)
 │   ├── orchestrator.py             ← Plan/Review/Report auf deepseek-v4-pro + run_plan-Flow
 │   ├── agent_runtime.py            ← autonome Decision-Loop, Tool-Protokoll, Budgets, HITL-Callbacks
@@ -516,7 +558,7 @@ superhirn/
 │   ├── apply_changes.py            ← einzige Stelle, die nach Checkpoint 2 tatsächlich schreibt
 │   ├── pipeline.py                 ← run_pipeline/execute_write — Dispatch, Contract-Verify, Retry, HITL-Signale
 │   ├── retry.py                    ← call_with_backoff() — Exponential Backoff für transiente API-Fehler
-│   ├── usage.py                    ← normalisiert Gemini-/DeepSeek-Token-Usage auf ein gemeinsames Schema
+│   ├── usage.py                    ← normalisiert Hugging-Face-/Gemini-/DeepSeek-Usage
 │   ├── cost_tracker.py             ← estimate_cost_usd()/accumulate() — Platzhalter-Preistabelle!
 │   └── session_log.py              ← write_session_log() — JSON-Log pro Lauf, redaktiert Secrets automatisch
 │
@@ -526,6 +568,7 @@ superhirn/
 ├── sessions/                       ← ein JSON-Log pro /superhirn-Lauf (State-Snapshot, Verdicts, HITL-Entscheidungen)
 │
 ├── tests/
+│   ├── test_call_huggingface.py
 │   ├── test_call_gemini.py
 │   ├── test_call_deepseek.py
 │   ├── test_agent_runtime.py
@@ -542,12 +585,18 @@ superhirn/
 
 ```python
 # config.py
-GOOGLE_MODEL_BY_TASK = {  # optional global override: GOOGLE_MODEL
-    "audit": os.environ.get("GOOGLE_MODEL_AUDIT", "gemini-4-carbon"),
-    "new_project": os.environ.get("GOOGLE_MODEL_NEW_PROJECT", "gemini-4-neon"),
+SUPERHIRN_RESEARCHER_PROVIDER = os.environ.get(
+    "SUPERHIRN_RESEARCHER_PROVIDER", "huggingface"
+)
+HUGGINGFACE_MODEL_BY_TASK = {
+    "audit": os.environ.get("HUGGINGFACE_MODEL_AUDIT", "zai-org/GLM-5.3:featherless-ai"),
+    "new_project": os.environ.get(
+        "HUGGINGFACE_MODEL_NEW_PROJECT", "zai-org/GLM-5.3:featherless-ai"
+    ),
 }
-GOOGLE_MODEL_FALLBACK = os.environ.get("GOOGLE_MODEL_FALLBACK", "gemini-4-hydrogen")
-GOOGLE_THINKING_LEVEL = os.environ.get("GOOGLE_THINKING_LEVEL", "high")
+HUGGINGFACE_MODEL_FALLBACK = os.environ.get(
+    "HUGGINGFACE_MODEL_FALLBACK", "zai-org/GLM-5.3:featherless-ai"
+)
 DEEPSEEK_ORCHESTRATOR_MODEL = os.environ.get(
     "DEEPSEEK_ORCHESTRATOR_MODEL", "deepseek-v4-pro"
 )
@@ -563,7 +612,7 @@ AUTONOMOUS_MAX_RUNTIME_SECONDS = 1800
 AUTONOMOUS_MAX_IDENTICAL_ACTIONS = 2
 AUTONOMOUS_MAX_PLAN_REJECTIONS = 3
 MAX_RETRIES = 1                     # retry once, then HITL
-GEMINI_TIMEOUT = 180                # seconds
+HUGGINGFACE_TIMEOUT = 300           # seconds
 DEEPSEEK_TIMEOUT = 300              # seconds (Code-Generierung dauert länger)
 VERIFIER_PASS_THRESHOLD = 4          # alle Checks müssen bestehen
 ```
@@ -575,10 +624,10 @@ VERIFIER_PASS_THRESHOLD = 4          # alle Checks müssen bestehen
 | Risk | Likelihood | Impact | Mitigation |
 |------|-----------|--------|-----------|
 | DeepSeek schlägt Änderungen außerhalb des Projekt-Scopes vor | Medium | High | Pfad-Whitelist-Check im DeepSeekCoderVerifier; harte Ablehnung bei Pfad-Verstoß, kein Retry nötig — direkt FAIL |
-| Gemini halluziniert Research-Findings (erfundene Quellen) | Medium | Medium | GeminiResearchVerifier prüft Nachvollziehbarkeit der Quelle; bei Zweifel FAIL + Retry mit Hinweis |
-| Gemini-/DeepSeek-API-Ausfall oder Rate-Limit | Medium | Medium | Timeout + Exponential Backoff; bei wiederholtem Fehler HITL-Eskalation statt Endlos-Retry |
+| Researcher halluziniert Research-Findings (erfundene Quellen) | Medium | Medium | ResearchVerifier prüft Nachvollziehbarkeit der Quelle; bei Zweifel FAIL + Retry mit Hinweis |
+| Hugging-Face-/DeepSeek-API-Ausfall oder Rate-Limit | Medium | Medium | Timeout + Exponential Backoff; bei wiederholtem Fehler HITL-Eskalation statt Endlos-Retry |
 | Mensch genehmigt Write ungeprüft (Checkpoint-Fatigue bei vielen Dateien) | Low | High | Diff-Anzeige muss pro Datei einzeln ablehnbar sein (Edit-Option in Checkpoint 2), nicht nur Alles-oder-Nichts |
-| API-Key-Leak (GOOGLE_API_KEY/DEEPSEEK_API_KEY) | Low | High | Keys ausschließlich über Umgebungsvariablen, nie im Code/Log; Session-JSON-Logs dürfen Keys nicht enthalten |
+| API-Key-Leak (HF_TOKEN/DEEPSEEK_API_KEY) | Low | High | Keys ausschließlich über Umgebungsvariablen, nie im Code/Log; Session-JSON-Logs dürfen Keys nicht enthalten |
 
 ---
 

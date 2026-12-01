@@ -8,7 +8,7 @@ Superhirn: a Python CLI (`superhirn.py`) that runs code audits or scaffolds new
 projects using three external model APIs instead of Claude:
 
 - **Orchestrator** — `deepseek-v4-pro` (`tools/orchestrator.py`, `tools/agent_runtime.py`): plans, reviews worker output, writes the final report. Never researches or codes itself.
-- **Researcher** — Gemini (`tools/call_gemini.py`): read-only research/root-cause findings.
+- **Researcher** — `zai-org/GLM-5.3` via Hugging Face (`tools/call_huggingface.py`): read-only research/root-cause findings. `tools/call_gemini.py` remains an explicit fallback.
 - **Coder** — `deepseek-flash` (`tools/call_deepseek.py`): proposes full file contents, never writes to disk itself.
 
 Claude Code (via `.claude/skills/superhirn/SKILL.md`, triggered by `/superhirn <prompt>`)
@@ -32,7 +32,7 @@ ruff check .
 # Dry run without any API calls (both modes work with --mock)
 python3 superhirn.py --mock --yes --path /tmp/testproject "Audit the project"
 
-# Real runs (need DEEPSEEK_API_KEY / GOOGLE_API_KEY, see howto/README.md)
+# Real runs (need DEEPSEEK_API_KEY / HF_TOKEN, see howto/README.md)
 python3 superhirn.py "<prompt>" --path <project_path> --mode autonomous
 python3 superhirn.py "<prompt>" --path <project_path> --mode pipeline
 ```
@@ -68,7 +68,7 @@ building blocks in `tools/`:
   approved plan, no second `delegate_coding` while a patch is pending) — the
   model cannot bypass them by claiming otherwise.
 
-Both modes share: `tools/call_gemini.py`/`tools/call_deepseek.py` (API wrappers),
+Both modes share: `tools/call_researcher.py`/`tools/call_deepseek.py` (API wrappers),
 `tools/context.py` (loads file contents into prompts), `tools/path_safety.py`
 (path-escape guard), `tools/verify_code.py` (syntax/diff-shape checks),
 `tools/apply_changes.py` (the only code that writes to disk),
@@ -101,9 +101,9 @@ Every worker output is checked twice before it can proceed:
 
 ### Model routing (`config.py`)
 
-Gemini model choice is routed by `task_type` via `google_model_for()`
-(`audit` vs. `new_project` get different models, both overridable by env var,
-with a fallback model and an optional single global override).  DeepSeek
+Researcher model choice is routed by `task_type` via `researcher_model_for()`.
+The default provider is Hugging Face with `zai-org/GLM-5.3:featherless-ai`; setting
+`SUPERHIRN_RESEARCHER_PROVIDER=gemini` restores the legacy Gemini path. DeepSeek
 routing separates the cheap/fast coder model from the orchestrator model;
 `DEEPSEEK_MODEL` is a legacy alias that always resolves to the coder. All
 model names, timeouts, and the autonomous-mode budget guards
@@ -122,7 +122,7 @@ JSON follows; it is documentation only, not an enforced runtime type.
 
 ### Everything is mockable
 
-Every worker call (`call_gemini`, `call_deepseek`/`call_deepseek_json`) and the
+Every worker call (`call_researcher`, `call_deepseek`/`call_deepseek_json`) and the
 autonomous decision maker (`ScriptedDecisionMaker`/`default_mock_actions`)
 accept `mock=True` and return deterministic fixtures with no network access —
 this is what makes `--mock` and the whole test suite run without API keys.

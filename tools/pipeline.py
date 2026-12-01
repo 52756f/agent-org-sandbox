@@ -4,7 +4,7 @@ from pathlib import Path
 import config
 from tools.apply_changes import apply_changes
 from tools.call_deepseek import call_deepseek
-from tools.call_gemini import call_gemini
+from tools.call_researcher import call_researcher
 from tools.context import load_project_context
 from tools.path_safety import PathEscapeError, resolve_project_path
 from tools.verify_code import check_syntax, is_probably_diff
@@ -127,7 +127,7 @@ def run_research_step(
     while True:
         attempt += 1
         try:
-            output = call_gemini(
+            output = call_researcher(
                 prompt,
                 project_files,
                 task_type,
@@ -224,8 +224,8 @@ def run_pipeline(
     )
     usage_records = [
         {
-            "provider": "gemini",
-            "model": research["output"].get("model", config.google_model_for(task_type)),
+            "provider": config.researcher_provider(),
+            "model": research["output"].get("model", config.researcher_model_for(task_type)),
             "usage": research["output"]["usage"],
         },
         {

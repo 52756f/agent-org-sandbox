@@ -24,6 +24,36 @@ def test_global_model_override_wins(monkeypatch):
     assert config.google_model_for("new_project") == "gemini-3.6-flash"
 
 
+def test_researcher_defaults_to_huggingface_glm(monkeypatch):
+    monkeypatch.setattr(config, "RESEARCHER_PROVIDER", "huggingface")
+    monkeypatch.setattr(config, "HUGGINGFACE_MODEL", None)
+    monkeypatch.setattr(
+        config,
+        "HUGGINGFACE_MODEL_BY_TASK",
+        {
+            "audit": "zai-org/GLM-5.3:featherless-ai",
+            "new_project": "zai-org/GLM-5.3:featherless-ai",
+        },
+    )
+    monkeypatch.setattr(
+        config,
+        "HUGGINGFACE_MODEL_FALLBACK",
+        "zai-org/GLM-5.3:featherless-ai",
+    )
+
+    assert config.researcher_api_key_env() == "HF_TOKEN"
+    assert config.researcher_provider_label() == "Hugging Face"
+    assert config.researcher_model_for("audit") == "zai-org/GLM-5.3:featherless-ai"
+
+
+def test_researcher_can_still_use_gemini_explicitly(monkeypatch):
+    monkeypatch.setattr(config, "RESEARCHER_PROVIDER", "gemini")
+    monkeypatch.setattr(config, "GOOGLE_MODEL", None)
+
+    assert config.researcher_api_key_env() == "GOOGLE_API_KEY"
+    assert config.researcher_model_for("audit").startswith("gemini-")
+
+
 def test_deepseek_role_defaults(monkeypatch):
     monkeypatch.delenv("DEEPSEEK_ORCHESTRATOR_MODEL", raising=False)
     monkeypatch.delenv("DEEPSEEK_CODER_MODEL", raising=False)

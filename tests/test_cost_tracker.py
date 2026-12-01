@@ -26,6 +26,18 @@ def test_estimate_cost_falls_back_for_unknown_model():
     assert cost == rates["input"] + rates["output"]
 
 
+def test_estimate_cost_uses_huggingface_glm_rate():
+    rates = MODEL_PRICING_PER_1M_USD["zai-org/GLM-5.3:featherless-ai"]
+
+    cost = estimate_cost_usd(
+        "huggingface",
+        _million_tokens(),
+        model="zai-org/GLM-5.3:featherless-ai",
+    )
+
+    assert cost == rates["input"] + rates["output"]
+
+
 def test_estimate_cost_zero_for_zero_usage():
     usage = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
     assert estimate_cost_usd("deepseek", usage, model="deepseek-v4-pro") == 0.0

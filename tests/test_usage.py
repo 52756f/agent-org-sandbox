@@ -1,4 +1,8 @@
-from tools.usage import normalize_gemini_usage, normalize_openai_usage
+from tools.usage import (
+    normalize_gemini_usage,
+    normalize_huggingface_usage,
+    normalize_openai_usage,
+)
 
 
 def test_normalize_gemini_usage_maps_known_fields():
@@ -46,3 +50,18 @@ def test_normalize_openai_usage_maps_known_fields():
 
 def test_normalize_openai_usage_defaults_missing_fields_to_zero():
     assert normalize_openai_usage({}) == {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
+
+
+def test_normalize_huggingface_usage_includes_reasoning_tokens():
+    raw = {
+        "prompt_tokens": 80,
+        "completion_tokens": 20,
+        "total_tokens": 100,
+        "completion_tokens_details": {"reasoning_tokens": 7},
+    }
+    assert normalize_huggingface_usage(raw) == {
+        "prompt_tokens": 80,
+        "completion_tokens": 20,
+        "total_tokens": 100,
+        "reasoning_tokens": 7,
+    }

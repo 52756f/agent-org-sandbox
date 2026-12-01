@@ -10,6 +10,12 @@ class SuperhirnState(TypedDict):
 
     # Owner: OrchestratorAgent
     plan: dict
+    # Owner: OrchestratorAgent — deterministic Bestandsaufnahme (audit: Pflicht)
+    inventory: Optional[dict]
+    # Owner: OrchestratorAgent — files the coder may write (deepseek steps)
+    plan_write_scope_files: list
+    # Owner: Runtime — definition-of-done check at finish
+    definition_of_done: Optional[dict]
 
     # Owner: ResearcherAgent (Gemini)
     research_output: Optional[dict]

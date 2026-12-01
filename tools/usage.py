@@ -25,3 +25,11 @@ def normalize_openai_usage(raw: dict) -> dict:
         "completion_tokens": raw.get("completion_tokens", 0),
         "total_tokens": raw.get("total_tokens", 0),
     }
+
+
+def normalize_huggingface_usage(raw: dict) -> dict:
+    """HF Router uses OpenAI-style usage and may report billed reasoning tokens."""
+    normalized = normalize_openai_usage(raw)
+    details = raw.get("completion_tokens_details") or {}
+    normalized["reasoning_tokens"] = details.get("reasoning_tokens", 0)
+    return normalized

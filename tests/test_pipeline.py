@@ -199,13 +199,13 @@ def test_run_research_step_succeeds_first_try_in_mock_mode():
 def test_run_research_step_retries_once_then_succeeds(monkeypatch):
     calls = []
 
-    def flaky_call_gemini(detail_prompt, project_files, task_type, project_context=None, mock=False):
+    def flaky_call_researcher(detail_prompt, project_files, task_type, project_context=None, mock=False):
         calls.append(detail_prompt)
         if len(calls) == 1:
             return {"findings": []}  # missing summary -> contract fail
         return {"findings": [], "summary": "ok on retry"}
 
-    monkeypatch.setattr(pipeline_module, "call_gemini", flaky_call_gemini)
+    monkeypatch.setattr(pipeline_module, "call_researcher", flaky_call_researcher)
 
     result = run_research_step("Suche Best Practices", ["app.py"], "audit", mock=True)
 
@@ -214,7 +214,7 @@ def test_run_research_step_retries_once_then_succeeds(monkeypatch):
 
 
 def test_run_research_step_escalates_to_hitl_after_exhausting_retries(monkeypatch):
-    monkeypatch.setattr(pipeline_module, "call_gemini", lambda *a, **kw: {"findings": []})
+    monkeypatch.setattr(pipeline_module, "call_researcher", lambda *a, **kw: {"findings": []})
 
     with pytest.raises(HitlPending) as exc_info:
         run_research_step("Suche Best Practices", ["app.py"], "audit", mock=True)
@@ -308,8 +308,8 @@ def test_run_pipeline_returns_usage_records_for_cost_tracking(tmp_path):
 
     assert result["usage_records"] == [
         {
-            "provider": "gemini",
-            "model": config.google_model_for("audit"),
+            "provider": config.researcher_provider(),
+            "model": config.researcher_model_for("audit"),
             "usage": result["research"]["output"]["usage"],
         },
         {
@@ -327,8 +327,8 @@ def test_run_pipeline_passes_file_contents_to_both_workers(monkeypatch, tmp_path
     (project / "app.py").write_text("secret = 1\n")
     seen = {}
 
-    def fake_gemini(detail_prompt, project_files, task_type, project_context=None, mock=False):
-        seen["gemini"] = project_context
+    def fake_researcher(detail_prompt, project_files, task_type, project_context=None, mock=False):
+        seen["researcher"] = project_context
         return {"findings": [], "summary": "ok", "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}}
 
     def fake_deepseek(detail_prompt, research_findings, project_files, project_path, project_context=None, mock=False):
@@ -341,7 +341,7 @@ def test_run_pipeline_passes_file_contents_to_both_workers(monkeypatch, tmp_path
             "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
         }
 
-    monkeypatch.setattr(pipeline_module, "call_gemini", fake_gemini)
+    monkeypatch.setattr(pipeline_module, "call_researcher", fake_researcher)
     monkeypatch.setattr(pipeline_module, "call_deepseek", fake_deepseek)
 
     result = run_pipeline(
@@ -353,7 +353,7 @@ def test_run_pipeline_passes_file_contents_to_both_workers(monkeypatch, tmp_path
         mock=False,
     )
 
-    assert seen["gemini"] == {"app.py": "secret = 1\n"}
+    assert seen["researcher"] == {"app.py": "secret = 1\n"}
     assert seen["deepseek"] == {"app.py": "secret = 1\n"}
     assert result["context_files"] == ["app.py"]
 

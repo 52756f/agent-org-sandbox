@@ -1,5 +1,33 @@
 import os
 
+# Researcher provider. Hugging Face is the default; Gemini remains available
+# as an explicit fallback for existing installations.
+RESEARCHER_PROVIDER = os.environ.get(
+    "SUPERHIRN_RESEARCHER_PROVIDER", "huggingface"
+).strip().lower()
+
+# Hugging Face Inference Providers (OpenAI-compatible router). The provider
+# suffix keeps model routing deterministic even when several providers host it.
+HUGGINGFACE_MODEL = (
+    os.environ.get("HUGGINGFACE_MODEL")
+    or os.environ.get("HF_MODEL")
+    or None
+)
+HUGGINGFACE_MODEL_BY_TASK = {
+    "audit": os.environ.get(
+        "HUGGINGFACE_MODEL_AUDIT", "zai-org/GLM-5.3:featherless-ai"
+    ),
+    "new_project": os.environ.get(
+        "HUGGINGFACE_MODEL_NEW_PROJECT", "zai-org/GLM-5.3:featherless-ai"
+    ),
+}
+HUGGINGFACE_MODEL_FALLBACK = os.environ.get(
+    "HUGGINGFACE_MODEL_FALLBACK", "zai-org/GLM-5.3:featherless-ai"
+)
+HUGGINGFACE_API_URL = os.environ.get(
+    "HUGGINGFACE_API_URL", "https://router.huggingface.co/v1/chat/completions"
+)
+
 # Optional global override. When unset, the researcher model is routed by task:
 # audits need deep verification (Carbon), new projects need multi-file reasoning
 # (Neon), everything else falls back to the fast/cost-efficient Hydrogen.
@@ -60,16 +88,54 @@ AUTONOMOUS_MAX_PLAN_REJECTIONS = int(
 )
 
 
+def researcher_provider() -> str:
+    return RESEARCHER_PROVIDER
+
+
+def researcher_provider_label() -> str:
+    return "Hugging Face" if researcher_provider() == "huggingface" else "Gemini"
+
+
+def researcher_api_key_env() -> str:
+    if researcher_provider() == "huggingface":
+        return "HF_TOKEN"
+    if researcher_provider() == "gemini":
+        return "GOOGLE_API_KEY"
+    raise ValueError(
+        f"Unknown researcher provider {researcher_provider()!r}; "
+        "set SUPERHIRN_RESEARCHER_PROVIDER to 'huggingface' or 'gemini'"
+    )
+
+
+def huggingface_model_for(task_type: str) -> str:
+    if HUGGINGFACE_MODEL:
+        return HUGGINGFACE_MODEL
+    return HUGGINGFACE_MODEL_BY_TASK.get(task_type, HUGGINGFACE_MODEL_FALLBACK)
+
+
 def google_model_for(task_type: str) -> str:
     if GOOGLE_MODEL:
         return GOOGLE_MODEL
     return GOOGLE_MODEL_BY_TASK.get(task_type, GOOGLE_MODEL_FALLBACK)
+
+
+def researcher_model_for(task_type: str) -> str:
+    if researcher_provider() == "huggingface":
+        return huggingface_model_for(task_type)
+    if researcher_provider() == "gemini":
+        return google_model_for(task_type)
+    raise ValueError(
+        f"Unknown researcher provider {researcher_provider()!r}; "
+        "set SUPERHIRN_RESEARCHER_PROVIDER to 'huggingface' or 'gemini'"
+    )
+
 
 MAX_RETRIES = 1  # retry once, then HITL (AGENT_ARCH.md VerifierAgent configuration)
 
 API_RETRY_MAX_ATTEMPTS = int(os.environ.get("SUPERHIRN_RETRY_MAX_ATTEMPTS", "3"))
 API_RETRY_BASE_DELAY_SECONDS = float(os.environ.get("SUPERHIRN_RETRY_BASE_DELAY_SECONDS", "1.0"))
 
+HUGGINGFACE_TIMEOUT = int(os.environ.get("HUGGINGFACE_TIMEOUT", "300"))
 GEMINI_TIMEOUT = 180  # seconds — high-thinking Pro models can be slow on large context
 DEEPSEEK_TIMEOUT = 300  # seconds — full-file output for large files takes minutes
 

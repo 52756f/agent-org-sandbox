@@ -8,6 +8,7 @@ from tools.agent_runtime import (
     run_autonomous,
     validate_agent_plan,
 )
+from tools.pipeline import HitlPending
 
 
 def _research(*args, **kwargs):
@@ -59,6 +60,10 @@ def _actions(*items):
     return ScriptedDecisionMaker(list(items))
 
 
+def _inventory(*files):
+    return {"targets": [{"file": f} for f in files]}
+
+
 def _plan_action():
     return {
         "thought": "plan",
@@ -68,8 +73,9 @@ def _plan_action():
                 "summary": "fix it",
                 "steps": [
                     {"step": 1, "agent": "gemini", "goal": "diagnose", "detail_prompt": "d"},
-                    {"step": 2, "agent": "deepseek", "goal": "fix", "detail_prompt": "f"},
+                    {"step": 2, "agent": "deepseek", "goal": "fix", "detail_prompt": "f", "files": ["app.py"]},
                 ],
+                "inventory": _inventory("app.py"),
             }
         },
     }
@@ -639,6 +645,7 @@ def test_delegate_coding_blocked_when_coder_output_targets_file_outside_plan_sco
                     "steps": [
                         {"step": 1, "agent": "deepseek", "goal": "fix", "detail_prompt": "f", "files": ["app.py"]},
                     ],
+                    "inventory": _inventory("app.py"),
                 }
             },
         },
@@ -665,6 +672,7 @@ def test_delegate_coding_allowed_within_approved_plan_scope(monkeypatch, tmp_pat
                     "steps": [
                         {"step": 1, "agent": "deepseek", "goal": "fix", "detail_prompt": "f", "files": ["app.py"]},
                     ],
+                    "inventory": _inventory("app.py"),
                 }
             },
         },
@@ -693,6 +701,7 @@ def test_resubmitting_plan_with_wider_scope_lifts_the_block(monkeypatch, tmp_pat
                     "steps": [
                         {"step": 1, "agent": "deepseek", "goal": "fix", "detail_prompt": "f", "files": ["app.py"]},
                     ],
+                    "inventory": _inventory("app.py"),
                 }
             },
         },
@@ -716,6 +725,7 @@ def test_resubmitting_plan_with_wider_scope_lifts_the_block(monkeypatch, tmp_pat
                             "files": ["app.py", "other.py"],
                         },
                     ],
+                    "inventory": _inventory("app.py", "other.py"),
                 }
             },
         },
@@ -752,6 +762,7 @@ def test_plan_scope_is_the_union_of_files_across_all_steps(monkeypatch, tmp_path
                             "files": ["a.py", "b.py"],
                         },
                     ],
+                    "inventory": _inventory("a.py", "b.py"),
                 }
             },
         },
@@ -776,6 +787,7 @@ def test_delegate_research_is_not_restricted_by_plan_scope(monkeypatch, tmp_path
                     "steps": [
                         {"step": 1, "agent": "deepseek", "goal": "fix", "detail_prompt": "f", "files": ["app.py"]},
                     ],
+                    "inventory": _inventory("app.py"),
                 }
             },
         },
@@ -904,3 +916,62 @@ def test_call_mcp_tool_denies_tool_not_in_policy(tmp_path):
     )
 
     assert final.history[0]["result"]["error"] == "mcp_policy_denied"
+
+
+def test_research_escalation_payload_is_preserved_in_history(monkeypatch, tmp_path):
+    def raise_hitl(*args, **kwargs):
+        raise HitlPending(
+            "research_escalation",
+            {"last_output": {"findings": [], "summary": "", "error": "bad"}, "verdict": "missing summary"},
+        )
+
+    monkeypatch.setattr(runtime, "run_research_step", raise_hitl)
+    decisions = [
+        {"thought": "research", "action": "delegate_research", "args": {"task": "diagnose"}},
+        {"thought": "done", "action": "finish", "args": {"report": "blocked", "outcome": "blocked"}},
+    ]
+
+    final = _run(tmp_path, decisions)
+
+    assert final.history[0]["result"]["error"] == "hitl_pending"
+    assert final.history[0]["result"]["checkpoint"] == "research_escalation"
+    assert final.history[0]["result"]["payload"]["last_output"]["error"] == "bad"
+
+
+def test_finish_solved_blocked_until_all_write_scope_files_applied(monkeypatch, tmp_path):
+    # The plan promises app.py AND gui.py, but the coder only delivers app.py.
+    # finish: solved must be rejected; finish: partial is then allowed.
+    monkeypatch.setattr(runtime, "run_code_step", _coding_targeting("app.py"))
+    decisions = [
+        {
+            "thought": "plan",
+            "action": "submit_plan",
+            "args": {
+                "plan": {
+                    "summary": "two files promised, one delivered",
+                    "steps": [
+                        {
+                            "step": 1,
+                            "agent": "deepseek",
+                            "goal": "fix",
+                            "detail_prompt": "f",
+                            "files": ["app.py", "gui.py"],
+                        },
+                    ],
+                    "inventory": _inventory("app.py", "gui.py"),
+                }
+            },
+        },
+        {"thought": "code", "action": "delegate_coding", "args": {"task": "fix", "files": ["app.py", "gui.py"]}},
+        {"thought": "write", "action": "submit_changes", "args": {}},
+        {"thought": "premature", "action": "finish", "args": {"report": "done", "outcome": "solved"}},
+        {"thought": "honest", "action": "finish", "args": {"report": "done partially", "outcome": "partial"}},
+    ]
+
+    state = _run(tmp_path, decisions)
+
+    solved = state.history[3]["result"]
+    assert solved["error"].startswith("definition_of_done")
+    assert "gui.py" in solved["missing_files"]
+    assert state.status == "done"
+    assert state.outcome == "partial"

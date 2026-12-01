@@ -21,7 +21,7 @@ python3 --version   # muss >= 3.10 sein
 
 Der Code nutzt `dict | None`-Syntax (PEP 604), die braucht mindestens Python 3.10.
 
-Keine weiteren Pakete nötig für den Betrieb selbst — `call_gemini.py`/`call_deepseek.py`
+Keine weiteren Pakete nötig für den Betrieb selbst — `call_huggingface.py`/`call_deepseek.py`
 laufen über stdlib `urllib`, keine SDK-Abhängigkeit. `requirements.txt` (nur `pytest`)
 ist ausschließlich zum Testen relevant, nicht für echte `/superhirn`-Läufe.
 
@@ -47,14 +47,15 @@ Steht ein `export` *nach* diesem Block, wird er von jedem nicht-interaktiven She
    ```
 2. Keys dort eintragen (echte Werte, nicht die Platzhalter):
    ```bash
-   export GOOGLE_API_KEY="..."
+   export HF_TOKEN="..."
    export DEEPSEEK_API_KEY="..."
     export SUPERHIRN_ROOT="/pfad/zu/agent-org-sandbox"
-    export GOOGLE_MODEL_AUDIT="gemini-4-carbon"         # Audit: tiefe Verifikation
-    export GOOGLE_MODEL_NEW_PROJECT="gemini-4-neon"     # neues Projekt: Multi-File
-    export GOOGLE_MODEL_FALLBACK="gemini-4-hydrogen"    # sonst: schnell/günstig
-    export GOOGLE_THINKING_LEVEL="high"                 # low | medium | high | xhigh
-    # export GOOGLE_MODEL="..."   # optionaler globaler Override für alle Task-Typen
+    export SUPERHIRN_RESEARCHER_PROVIDER="huggingface"
+    export HUGGINGFACE_MODEL="zai-org/GLM-5.3:featherless-ai"
+    # Der Provider-Suffix ":together" pinnt den Inference-Provider.
+    # export HUGGINGFACE_MODEL_AUDIT="zai-org/GLM-5.3:featherless-ai"
+    # export HUGGINGFACE_MODEL_NEW_PROJECT="zai-org/GLM-5.3:featherless-ai"
+    # export HUGGINGFACE_MODEL_FALLBACK="zai-org/GLM-5.3:featherless-ai"
     export DEEPSEEK_ORCHESTRATOR_MODEL="deepseek-v4-pro"  # Top-Level: Plan/Review/Report
     export DEEPSEEK_CODER_MODEL="deepseek-flash"          # Coder
     # export DEEPSEEK_MODEL="..." # Legacy-Override, überschreibt nur den Coder
@@ -64,6 +65,9 @@ Steht ein `export` *nach* diesem Block, wird er von jedem nicht-interaktiven She
     # export SUPERHIRN_MAX_COST_USD="2.00"
     # export SUPERHIRN_MAX_RUNTIME_SECONDS="1800"
    ```
+Der Hugging-Face-Token braucht die Berechtigung **Make calls to Inference
+Providers**. Er wird unter https://huggingface.co/settings/tokens erstellt.
+
 3. In `~/.bashrc` **vor** dem `case $- in ... return;; esac`-Block einfügen:
    ```bash
    [ -f ~/.superhirn_env ] && . ~/.superhirn_env
@@ -71,7 +75,7 @@ Steht ein `export` *nach* diesem Block, wird er von jedem nicht-interaktiven She
 
 Testen, ob es greift (zeigt nur Variablennamen, keine Werte):
 ```bash
-bash -c 'source ~/.bashrc; env | grep -oE "^(GOOGLE_API_KEY|DEEPSEEK_API_KEY|SUPERHIRN_ROOT|GOOGLE_MODEL[A-Z_]*)="'
+bash -c 'source ~/.bashrc; env | grep -oE "^(HF_TOKEN|DEEPSEEK_API_KEY|SUPERHIRN_ROOT|SUPERHIRN_RESEARCHER_PROVIDER|HUGGINGFACE_MODEL[A-Z_]*)="'
 ```
 
 **Niemals** echte Key-Werte in Chat, Commit-Messages oder Issues einfügen — nur
@@ -83,21 +87,20 @@ Die Modellnamen in `config.py` sind Defaults, keine Garantie für jeden
 API-Account. Vor dem ersten Lauf prüfen:
 
 ```bash
-# Gemini: carbon/neon/hydrogen müssen in der Liste auftauchen
-curl -sS "https://generativelanguage.googleapis.com/v1beta/models?key=$GOOGLE_API_KEY" \
-  | python3 -c 'import json,sys; d=json.load(sys.stdin); print("\n".join(m["name"].split("/")[-1] for m in d["models"]))' \
-  | grep -E 'gemini-4-(carbon|neon|hydrogen)|gemini-pro-latest'
+# Hugging Face: Token und Modellpfad prüfen, ohne den Token auszugeben
+test -n "$HF_TOKEN" && echo "HF_TOKEN gesetzt"
+printf '%s\n' "$HUGGINGFACE_MODEL"
 
 # DeepSeek: exakte Modell-IDs anzeigen
 curl -sS -H "Authorization: Bearer $DEEPSEEK_API_KEY" https://api.deepseek.com/models \
   | python3 -c 'import json,sys; d=json.load(sys.stdin); print("\n".join(m["id"] for m in d["data"]))'
 ```
 
-Fehlt z. B. `gemini-4-carbon`, in `~/.superhirn_env` auf ein verfügbares Modell
-setzen (z. B. `gemini-3.1-pro-preview` oder `gemini-pro-latest`). Bei der
-offiziellen DeepSeek-API heißen die Modelle meist `deepseek-chat` /
-`deepseek-reasoner`; dann `DEEPSEEK_ORCHESTRATOR_MODEL` und
-`DEEPSEEK_CODER_MODEL` auf verfügbare IDs setzen.
+`zai-org/GLM-5.3:featherless-ai` wird über den OpenAI-kompatiblen Hugging-Face-Router
+angesprochen. Bei einem 401/403 fehlt die Inference-Providers-Berechtigung des
+Tokens; bei einem 404 ist der Modellpfad oder Provider nicht verfügbar. Gemini
+bleibt als expliziter Fallback über
+`SUPERHIRN_RESEARCHER_PROVIDER="gemini"` und `GOOGLE_API_KEY` erhalten.
 
 ## 4. Claude Code (optional)
 
@@ -161,8 +164,41 @@ die konkreten Diffs. `--mode pipeline` ist der alte feste Ablauf als Fallback.
 
 - Kein Daemon, kein offener Port: Superhirn läuft als Python-CLI-Prozess.
   Benötigt werden nur **ausgehende** HTTPS-Verbindungen zu
-  `generativelanguage.googleapis.com`, `api.deepseek.com` und GitHub (Clone).
+  `router.huggingface.co`, `api.deepseek.com` und GitHub (Clone).
 - Die API-Keys brauchen Guthaben/Quota für die gewählten Modelle.
+
+## Mitlesen mit --debug
+
+```bash
+python3 superhirn.py "..." --mode autonomous --debug
+```
+
+`--debug` schreibt die Worker-Rohausgaben redigiert auf `stderr` und zeigt im
+CLI ungekürzte Research-/Coding-/MCP-Ergebnisse. `HitlPending`-Payloads werden
+außerdem ins Session-Log aufgenommen.
+
+## Event-Hook und Logreader
+
+Alle Teilnehmer (Orchestrator, Hugging Face/Gemini-Fallback, DeepSeek, MCP-Client, Tool-Bridge)
+schreiben strukturierte JSONL-Events:
+
+```bash
+python3 superhirn.py "..." --mode autonomous \
+  --event-log /root/tmp/superhirn-events.jsonl
+```
+
+In einem zweiten Terminal live mitlesen:
+
+```bash
+python3 superhirn-log.py --event-log /root/tmp/superhirn-events.jsonl --follow
+```
+
+`--debug` setzt automatisch `/tmp/superhirn-events.jsonl`, falls kein eigener
+`--event-log`-Pfad angegeben ist.
+
+Vor jedem Lauf rotiert das Event-Log: `events.jsonl` wird zu `.1`, `.1` zu
+`.2`, alles ab `.3` wird gelöscht. Mit `SUPERHIRN_EVENT_LOG_KEEP=3` lassen sich
+drei Dateien behalten.
 - `sessions/` enthält lokale JSON-Logs und ist gitignored; Verzeichnis muss
   beschreibbar sein.
 - `.bashrc` darf keine weltlesbaren Klartext-Secrets enthalten:
@@ -176,9 +212,9 @@ die konkreten Diffs. `--mode pipeline` ist der alte feste Ablauf als Fallback.
 
 | Symptom | Ursache | Fix |
 |---|---|---|
-| `RuntimeError: GOOGLE_API_KEY is not set` trotz `.bashrc`-Eintrag | Export steht nach dem Interactive-Guard | Siehe Schritt 3 — Datei + `source` davor verschieben |
+| `RuntimeError: HF_TOKEN is not set` trotz `.bashrc`-Eintrag | Export steht nach dem Interactive-Guard | Siehe Schritt 3 — Datei + `source` davor verschieben |
 | `ModuleNotFoundError: No module named 'tools'` | Python läuft nicht im Repo-Root | `cd` ins Repo-Root oder `PYTHONPATH` setzen |
 | `pip install` schlägt mit "externally managed environment" fehl | Debian/Ubuntu-Systempython | `--break-system-packages` oder ein venv benutzen (nur für Tests nötig) |
-| DeepSeek/Gemini-Call hängt oder schlägt nach 3 Versuchen fehl | Netzwerk/Rate-Limit | `tools/retry.py` versucht automatisch 3× mit Backoff; danach ist es ein echter Fehler, kein Pipeline-Bug |
+| DeepSeek/Hugging-Face-Call hängt oder schlägt nach 3 Versuchen fehl | Netzwerk/Rate-Limit | `tools/retry.py` versucht automatisch 3× mit Backoff; danach ist es ein echter Fehler, kein Pipeline-Bug |
 | `worker error: DeepSeek response was truncated` | Output-Budget zu klein für vollständige Dateiinhalte | `call_deepseek` verdoppelt automatisch 64k→128k; wenn es dann noch scheitert, Step kleiner schneiden oder `DEEPSEEK_MAX_TOKENS_CEILING` erhöhen |
-| Timeout bei großen Dateien | Volle Datei-Rückgabe braucht Minuten | `DEEPSEEK_TIMEOUT` (Default 300s) bzw. `GEMINI_TIMEOUT` (180s) erhöhen |
+| Timeout bei großen Dateien | Volle Datei-Rückgabe braucht Minuten | `DEEPSEEK_TIMEOUT` (Default 300s) bzw. `HUGGINGFACE_TIMEOUT` (300s) erhöhen |

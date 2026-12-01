@@ -11,6 +11,7 @@ import re
 from typing import Any, Callable
 
 from tools.mcp_client import call_mcp_tool, list_mcp_tools
+from tools.event_log import emit
 from tools.mcp_policy import policy_allows
 
 
@@ -64,6 +65,15 @@ def build_agent_mcp_context(
         if not policy_allows(mcp_config, agent, server, name):
             raise PermissionError(f"MCP policy denies {server}.{name} for {agent}")
         result = call_mcp_tool(servers[server], name, arguments or {})
-        return str(result.get("result", ""))
+        text = str(result.get("result", ""))
+        emit(
+            "worker_mcp_tool",
+            agent=agent,
+            server=server,
+            tool=name,
+            arguments=arguments or {},
+            result=text[:2000],
+        )
+        return text
 
     return specs, execute

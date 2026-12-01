@@ -1,3 +1,5 @@
+import pytest
+
 from superhirn import _print_changes, main
 
 
@@ -127,3 +129,10 @@ def test_autonomous_plan_only_stops_before_coding(tmp_path, capsys):
     assert code == 0
     assert "status=plan_approved" in out
     assert not (project / "app" / "new_file.py").exists()
+
+
+def test_cli_help_lists_event_log_flag(capsys):
+    with pytest.raises(SystemExit) as exc:
+        main(["--help"])
+    assert exc.value.code == 0
+    assert "--event-log" in capsys.readouterr().out

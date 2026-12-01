@@ -37,6 +37,7 @@ from tools.agent_runtime import (  # noqa: E402
 )
 from tools.context import load_project_context  # noqa: E402
 from tools.cost_tracker import accumulate  # noqa: E402
+from tools.event_log import rotate_event_log  # noqa: E402
 from tools.mcp_policy import load_mcp_config  # noqa: E402
 from tools.orchestrator import (  # noqa: E402
     create_plan,
@@ -353,6 +354,16 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--plan-only", action="store_true", help="Nur Plan erzeugen")
     parser.add_argument("--no-report", action="store_true", help="Report-Call sparen")
     parser.add_argument(
+        "--debug",
+        action="store_true",
+        help="Worker-Ausgaben und HITL-Payloads ungekuerzt anzeigen/loggen",
+    )
+    parser.add_argument(
+        "--event-log",
+        default=None,
+        help="JSONL-Event-Log fuer alle Agenten (Default: /tmp/superhirn-events.jsonl bei --debug)",
+    )
+    parser.add_argument(
         "--mcp-config",
         default=None,
         help="JSON-Datei mit MCP-Servern und Policy (siehe howto/MCP.md)",
@@ -400,11 +411,15 @@ def _run_autonomous_cli(
                 f"    Research #{result.get('research_index')}: "
                 f"{str(result.get('summary', ''))[:600]}"
             )
+            if args.debug:
+                print("    DEBUG research_result=" + json.dumps(result, ensure_ascii=False, default=str)[:8000])
         elif action == "delegate_coding":
             print(
                 f"    Code #{result.get('patch_index')}: "
                 f"{len(result.get('files') or [])} Datei(en)"
             )
+            if args.debug:
+                print("    DEBUG coding_result=" + json.dumps(result, ensure_ascii=False, default=str)[:8000])
         elif action == "submit_plan":
             if args.yes:
                 _print_plan(entry.get("args", {}).get("plan") or {})
@@ -417,7 +432,7 @@ def _run_autonomous_cli(
         elif action == "call_mcp_tool":
             print(
                 f"    MCP: {result.get('server')}.{result.get('tool')} -> "
-                f"{str(result.get('result', ''))[:600]}"
+                f"{str(result.get('result', ''))[:4000]}"
             )
         elif action == "submit_changes":
             written = result.get("written") or []
@@ -494,7 +509,7 @@ def _resume_autonomous(args) -> int:
     if not args.mock:
         missing = [
             name
-            for name in ("DEEPSEEK_API_KEY", "GOOGLE_API_KEY")
+            for name in ("DEEPSEEK_API_KEY", config.researcher_api_key_env())
             if not os.environ.get(name)
         ]
         if missing:
@@ -503,7 +518,7 @@ def _resume_autonomous(args) -> int:
     models = {
         "orchestrator": config.DEEPSEEK_ORCHESTRATOR_MODEL,
         "coder": config.DEEPSEEK_CODER_MODEL,
-        "researcher": config.google_model_for(task_type),
+        "researcher": config.researcher_model_for(task_type),
     }
     print(
         f"Superhirn Resume | task={task_type} | orchestrator={models['orchestrator']} | "
@@ -528,6 +543,15 @@ def _resume_autonomous(args) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
+    if args.debug:
+        os.environ["SUPERHIRN_DEBUG"] = "1"
+    if args.event_log:
+        os.environ["SUPERHIRN_EVENT_LOG"] = args.event_log
+    elif args.debug and "SUPERHIRN_EVENT_LOG" not in os.environ:
+        os.environ["SUPERHIRN_EVENT_LOG"] = "/tmp/superhirn-events.jsonl"
+    if os.environ.get("SUPERHIRN_EVENT_LOG"):
+        keep = int(os.environ.get("SUPERHIRN_EVENT_LOG_KEEP", "3"))
+        rotate_event_log(os.environ["SUPERHIRN_EVENT_LOG"], keep=keep)
     if args.orchestrator_model:
         config.DEEPSEEK_ORCHESTRATOR_MODEL = args.orchestrator_model
     if args.coder_model:
@@ -550,7 +574,7 @@ def main(argv: list[str] | None = None) -> int:
     if not args.mock:
         missing = [
             name
-            for name in ("DEEPSEEK_API_KEY", "GOOGLE_API_KEY")
+            for name in ("DEEPSEEK_API_KEY", config.researcher_api_key_env())
             if not os.environ.get(name)
         ]
         if missing:
@@ -570,7 +594,7 @@ def main(argv: list[str] | None = None) -> int:
     models = {
         "orchestrator": config.DEEPSEEK_ORCHESTRATOR_MODEL,
         "coder": config.DEEPSEEK_CODER_MODEL,
-        "researcher": config.google_model_for(task_type),
+        "researcher": config.researcher_model_for(task_type),
     }
     print(
         f"Superhirn | task={task_type} | orchestrator={models['orchestrator']} | "
@@ -608,7 +632,9 @@ def main(argv: list[str] | None = None) -> int:
             "wahrscheinlichste Ursachenkette zusammenfassen."
         )
         print("\n" + "=" * 72)
-        print("FEHLERSUCHE (read-only, Gemini)")
+        print(
+            f"FEHLERSUCHE (read-only, {config.researcher_provider_label()})"
+        )
         print("=" * 72)
         try:
             diagnosis = run_research_step(

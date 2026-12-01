@@ -4,12 +4,27 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
+import re
 from typing import Any
 
 import config
+from tools.event_log import emit
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 from mcp.client.streamable_http import streamable_http_client
+
+_ENV_REF_RE = re.compile(r"\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?")
+
+
+def _expand_env(value: str) -> str:
+    def replace(match: re.Match) -> str:
+        name = match.group(1)
+        if name not in os.environ:
+            raise ValueError(f"mcp env reference {name!r} is not set")
+        return os.environ[name]
+
+    return _ENV_REF_RE.sub(replace, value)
 
 
 def format_tool_result(result: Any) -> str:
@@ -34,23 +49,30 @@ def format_tool_result(result: Any) -> str:
 
 
 def format_tool_list(tools: list[Any]) -> list[dict[str, Any]]:
-    return [
-        {
-            "name": getattr(tool, "name", None),
-            "description": getattr(tool, "description", None),
-            "input_schema": getattr(tool, "input_schema", None).model_dump(mode="json")
-            if getattr(getattr(tool, "input_schema", None), "model_dump", None)
-            else None,
-        }
-        for tool in tools
-    ]
+    formatted = []
+    for tool in tools:
+        schema = getattr(tool, "input_schema", None)
+        if hasattr(schema, "model_dump"):
+            schema = schema.model_dump(mode="json")
+        elif not isinstance(schema, dict):
+            schema = None
+        formatted.append(
+            {
+                "name": getattr(tool, "name", None),
+                "description": getattr(tool, "description", None),
+                "input_schema": schema,
+            }
+        )
+    return formatted
 
 
 def _stdio_session(server: dict[str, Any]):
+    raw_env = server.get("env") or {}
+    env = {key: _expand_env(str(value)) for key, value in raw_env.items()} or None
     params = StdioServerParameters(
         command=server["command"],
         args=list(server.get("args") or []),
-        env=server.get("env") or None,
+        env=env,
     )
     return stdio_client(params)
 
@@ -104,4 +126,11 @@ def call_mcp_tool(server: dict[str, Any], tool: str, arguments: dict[str, Any]) 
         async with asyncio.timeout(config.MCP_TOOL_TIMEOUT_SECONDS):
             return await _call_tool(server, tool, arguments or {})
 
-    return {"tool": tool, "result": asyncio.run(_run())}
+    result = asyncio.run(_run())
+    emit(
+        "mcp_tool",
+        tool=tool,
+        arguments=arguments or {},
+        result=result[:2000],
+    )
+    return {"tool": tool, "result": result}

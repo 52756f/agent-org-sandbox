@@ -1,13 +1,13 @@
 ---
 name: superhirn
-description: Startet den Superhirn-Audit/Scaffold-Lauf. Orchestrator ist DeepSeek v4 Pro, Coder ist DeepSeek Flash, Researcher ist Gemini. Trigger auf "/superhirn <prompt>".
+description: Startet den Superhirn-Audit/Scaffold-Lauf. Orchestrator ist DeepSeek v4 Pro, Coder ist DeepSeek Flash, Researcher ist GLM-5.3 über Hugging Face. Trigger auf "/superhirn <prompt>".
 ---
 
 # Superhirn
 
 **Wichtig: Dieses Skill ist nicht der Orchestrator.** Planung, Reviews und der
 Abschlussreport laufen über `deepseek-v4-pro`; der Coder ist `deepseek-flash`,
-der Researcher bleibt Gemini. Dieses Skill ist nur noch ein duenner Launcher,
+der Researcher läuft standardmäßig als GLM-5.3 über Hugging Face. Dieses Skill ist nur noch ein duenner Launcher,
 damit nicht fuer jede Planungs-/Pruefrunde teure Tokens verbraucht werden.
 
 Vollstaendige Architektur: `AGENT_ARCH.md` im Repo-Root. Repo-Root ist das

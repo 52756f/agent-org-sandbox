@@ -9,6 +9,10 @@ MODEL_PRICING_PER_1M_USD = {
     "gemini-3.5-flash-lite": {"input": 0.30, "output": 2.50},
     # Promo through 2026-12-31; then $1.50 / $7.50 from 2027-01-01.
     "gemini-3.8-flash": {"input": 0.75, "output": 3.75},
+    # Hugging Face Inference Providers / Together, standard serverless rate.
+    "zai-org/GLM-5.3": {"input": 1.40, "output": 4.40},
+    "zai-org/GLM-5.3:together": {"input": 1.40, "output": 4.40},
+    "zai-org/GLM-5.3:featherless-ai": {"input": 1.40, "output": 4.40},
     # DeepSeek pricing-page snapshots conflict on these two: deepseek-flash is
     # consistent across sources ($0.14/$0.28), but deepseek-v4-pro has been
     # reported anywhere from $0.435/$0.87 (permanent price-cut rate) to
@@ -25,6 +29,7 @@ MODEL_PRICING_PER_1M_USD = {
 # the verified table current, especially when switching providers.
 PROVIDER_FALLBACK_PER_1M_USD = {
     "gemini": {"input": 1.50, "output": 7.50},
+    "huggingface": {"input": 1.40, "output": 4.40},
     "deepseek": {"input": 0.27, "output": 1.10},
 }
 
@@ -43,8 +48,8 @@ def estimate_cost_usd(provider: str, usage: dict, model: str | None = None) -> f
 
 
 def accumulate(records: list[dict]) -> dict:
-    """records: [{"provider": "gemini"|"deepseek", "usage": {...}}, ...] — one
-    per call_gemini/call_deepseek invocation in a /superhirn run.
+    """records: [{"provider": str, "usage": {...}}, ...] — one per worker call
+    in a /superhirn run.
     """
     totals = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0, "estimated_cost_usd": 0.0}
     for record in records:

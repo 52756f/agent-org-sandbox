@@ -13,6 +13,7 @@ import json
 import config
 from tools.call_deepseek import call_deepseek_json
 from tools.context import format_context
+from tools.plan_gates import validate_plan_roles
 
 
 _SYSTEM_PROMPT = (
@@ -103,6 +104,9 @@ def validate_plan(plan: dict, require_research: bool = True) -> tuple[bool, str]
         return False, "plan: must contain at least one deepseek step"
     if require_research and "gemini" not in agents:
         return False, "plan: must contain at least one gemini and one deepseek step"
+    ok, message = validate_plan_roles(steps)
+    if not ok:
+        return False, message
     return True, "plan: ok"
 
 
@@ -378,7 +382,7 @@ def run_plan(
         )
     else:
         # Diagnose-first mode: the human already saw these findings; reuse them
-        # instead of paying for a second Gemini round.
+        # instead of paying for a second researcher round.
         research = research_result
     contract_ok, contract_message = verify_research_contract(research["output"])
     review = review_output(
@@ -391,8 +395,8 @@ def run_plan(
     )
     usage_records.append(
         {
-            "provider": "gemini",
-            "model": research["output"].get("model", config.google_model_for(task_type)),
+            "provider": config.researcher_provider(),
+            "model": research["output"].get("model", config.researcher_model_for(task_type)),
             "usage": research["output"]["usage"],
         }
     )
@@ -420,9 +424,9 @@ def run_plan(
         )
         usage_records.append(
             {
-                "provider": "gemini",
+                "provider": config.researcher_provider(),
                 "model": research["output"].get(
-                    "model", config.google_model_for(task_type)
+                    "model", config.researcher_model_for(task_type)
                 ),
                 "usage": research["output"]["usage"],
             }
@@ -526,6 +530,6 @@ def run_plan(
         "models": {
             "orchestrator": config.DEEPSEEK_ORCHESTRATOR_MODEL,
             "coder": config.DEEPSEEK_CODER_MODEL,
-            "researcher": config.google_model_for(task_type),
+            "researcher": config.researcher_model_for(task_type),
         },
     }
