@@ -77,3 +77,9 @@ VERIFIER_PASS_THRESHOLD = 4  # Contract, Spec, Quality, Consistency — all must
 
 SCOPE_DRIFT_WARN_RATIO = float(os.environ.get("SUPERHIRN_SCOPE_DRIFT_WARN_RATIO", "0.5"))
 SCOPE_DRIFT_MIN_LINES = int(os.environ.get("SUPERHIRN_SCOPE_DRIFT_MIN_LINES", "5"))
+
+# MCP bridge. Results are capped in chars before they enter a model prompt;
+# the timeout bounds how long one local MCP tool call may take.
+MCP_TOOL_TIMEOUT_SECONDS = int(os.environ.get("SUPERHIRN_MCP_TOOL_TIMEOUT_SECONDS", "60"))
+MCP_TOOL_RESULT_MAX_CHARS = int(os.environ.get("SUPERHIRN_MCP_RESULT_MAX_CHARS", "12000"))
+WORKER_TOOL_MAX_ROUNDS = int(os.environ.get("SUPERHIRN_WORKER_TOOL_MAX_ROUNDS", "8"))
