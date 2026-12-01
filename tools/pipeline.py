@@ -119,6 +119,8 @@ def run_research_step(
     task_type: str,
     project_context: dict[str, str] | None = None,
     mock: bool = True,
+    tools: list[dict] | None = None,
+    tool_executor=None,
 ) -> dict:
     prompt = detail_prompt
     attempt = 0
@@ -131,6 +133,7 @@ def run_research_step(
                 task_type,
                 project_context=project_context,
                 mock=mock,
+                **({"tools": tools, "tool_executor": tool_executor} if tools else {}),
             )
             ok, message = verify_research_contract(output)
         except Exception as e:  # noqa: BLE001 — worker errors must end in HITL, not a crash
@@ -153,6 +156,8 @@ def run_code_step(
     project_path: str,
     project_context: dict[str, str] | None = None,
     mock: bool = True,
+    tools: list[dict] | None = None,
+    tool_executor=None,
 ) -> dict:
     prompt = detail_prompt
     attempt = 0
@@ -166,6 +171,7 @@ def run_code_step(
                 project_path,
                 project_context=project_context,
                 mock=mock,
+                **({"tools": tools, "tool_executor": tool_executor} if tools else {}),
             )
             ok, message = verify_code_contract(output, project_path)
         except Exception as e:  # noqa: BLE001 — worker errors must end in HITL, not a crash

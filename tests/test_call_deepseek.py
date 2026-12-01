@@ -180,6 +180,62 @@ def test_real_mode_rejects_empty_content(monkeypatch):
         )
 
 
+def test_real_mode_executes_tool_calls_before_parsing_final_json(monkeypatch):
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "fake-key-for-test")
+    calls = []
+
+    def fake_post_json(url, payload, headers, timeout):
+        calls.append(payload)
+        if len(calls) == 1:
+            return {
+                "choices": [
+                    {
+                        "message": {
+                            "content": None,
+                            "tool_calls": [
+                                {
+                                    "id": "call_1",
+                                    "type": "function",
+                                    "function": {
+                                        "name": "pg__execute_sql",
+                                        "arguments": '{"sql": "select 1"}',
+                                    },
+                                }
+                            ],
+                        },
+                        "finish_reason": "tool_calls",
+                    }
+                ]
+            }
+        return {
+            "choices": [
+                {
+                    "message": {
+                        "content": '{"proposed_changes": [], "write_executed": false}'
+                    },
+                    "finish_reason": "stop",
+                }
+            ]
+        }
+
+    monkeypatch.setattr(call_deepseek_module, "_post_json", fake_post_json)
+    executed = []
+
+    result = call_deepseek(
+        detail_prompt="query",
+        research_findings=None,
+        project_files=[],
+        project_path="/tmp/p",
+        mock=False,
+        tools=[{"key": "pg__execute_sql", "name": "execute_sql", "description": "sql", "input_schema": {"type": "object"}}],
+        tool_executor=lambda key, args: executed.append((key, args)) or "1",
+    )
+
+    assert result["proposed_changes"] == []
+    assert executed == [("pg__execute_sql", {"sql": "select 1"})]
+    assert "tools" in calls[0]
+
+
 def test_real_mode_includes_normalized_usage_from_response(monkeypatch):
     monkeypatch.setenv("DEEPSEEK_API_KEY", "fake-key-for-test")
 

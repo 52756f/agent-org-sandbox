@@ -37,6 +37,7 @@ from tools.agent_runtime import (  # noqa: E402
 )
 from tools.context import load_project_context  # noqa: E402
 from tools.cost_tracker import accumulate  # noqa: E402
+from tools.mcp_policy import load_mcp_config  # noqa: E402
 from tools.orchestrator import (  # noqa: E402
     create_plan,
     run_plan,
@@ -351,6 +352,11 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--plan-only", action="store_true", help="Nur Plan erzeugen")
     parser.add_argument("--no-report", action="store_true", help="Report-Call sparen")
+    parser.add_argument(
+        "--mcp-config",
+        default=None,
+        help="JSON-Datei mit MCP-Servern und Policy (siehe howto/MCP.md)",
+    )
     parser.add_argument("--orchestrator-model", default=None)
     parser.add_argument("--coder-model", default=None)
     parser.add_argument("--max-agent-calls", type=int, default=None)
@@ -368,6 +374,7 @@ def _run_autonomous_cli(
     project_context: dict[str, str],
     models: dict[str, str],
     resume_state: AgentState | None = None,
+    mcp_config: dict | None = None,
 ) -> int:
     repo_files = _discover_files(project_path)
     budget = AgentBudget(
@@ -407,6 +414,11 @@ def _run_autonomous_cli(
                 f"    Discard: P{result.get('discarded')} "
                 f"pending={result.get('pending')}"
             )
+        elif action == "call_mcp_tool":
+            print(
+                f"    MCP: {result.get('server')}.{result.get('tool')} -> "
+                f"{str(result.get('result', ''))[:600]}"
+            )
         elif action == "submit_changes":
             written = result.get("written") or []
             print(f"    Write: {len(written)} Datei(en) {result.get('feedback', '')}")
@@ -430,6 +442,7 @@ def _run_autonomous_cli(
         stop_after_plan=args.plan_only,
         observer=observer,
         initial_state=resume_state,
+        mcp_config=mcp_config,
     )
 
     print("\n" + "=" * 72)
@@ -566,6 +579,9 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     project_context = load_project_context(str(project_path), project_files)
+    mcp_config = load_mcp_config(args.mcp_config) if args.mcp_config else None
+    if mcp_config:
+        print(f"MCP-Server: {', '.join(sorted(mcp_config.get('servers', {})))}")
 
     if args.mode == "autonomous":
         if args.diagnose_first:
@@ -578,6 +594,7 @@ def main(argv: list[str] | None = None) -> int:
             project_files,
             project_context,
             models,
+            mcp_config=mcp_config,
         )
 
     diagnosis = None

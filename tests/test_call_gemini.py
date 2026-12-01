@@ -174,3 +174,48 @@ def test_mock_mode_includes_zeroed_usage():
         "total_tokens": 0,
         "reasoning_tokens": 0,
     }
+
+
+def test_real_mode_executes_tool_calls_before_parsing_final_json(monkeypatch):
+    monkeypatch.setenv("GOOGLE_API_KEY", "fake-key-for-test")
+    calls = []
+
+    def fake_post_json(url, payload, headers, timeout):
+        calls.append(payload)
+        if len(calls) == 1:
+            return {
+                "candidates": [
+                    {
+                        "content": {
+                            "parts": [
+                                {"functionCall": {"name": "pg__execute_sql", "args": {"sql": "select 1"}}}
+                            ]
+                        }
+                    }
+                ]
+            }
+        return {
+            "candidates": [
+                {
+                    "content": {
+                        "parts": [{"text": '{"findings": [], "summary": "used mcp"}'}]
+                    }
+                }
+            ]
+        }
+
+    monkeypatch.setattr(call_gemini_module, "_post_json", fake_post_json)
+    executed = []
+
+    result = call_gemini(
+        detail_prompt="query",
+        project_files=[],
+        task_type="audit",
+        mock=False,
+        tools=[{"key": "pg__execute_sql", "name": "execute_sql", "description": "sql", "input_schema": {"type": "object"}}],
+        tool_executor=lambda key, args: executed.append((key, args)) or "1",
+    )
+
+    assert result["summary"] == "used mcp"
+    assert executed == [("pg__execute_sql", {"sql": "select 1"})]
+    assert "tools" in calls[0]

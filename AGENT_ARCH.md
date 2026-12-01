@@ -276,6 +276,9 @@ FIX INSTRUCTIONS:
 | OrchestratorAgent | `call_gemini` | API-Tool | Detail-Prompt + Dateipfade an Gemini senden | medium — braucht `GOOGLE_API_KEY` (+ optional `GOOGLE_MODEL`) |
 | OrchestratorAgent | `call_deepseek_json` | API-Tool | Plan/Review/Report über `deepseek-v4-pro` | medium — braucht `DEEPSEEK_API_KEY` |
 | ResearcherAgent (Gemini) | eigenes Read-Tool | read | Liest die vom Orchestrator benannten Projektdateien selbst | low |
+| Runtime | `call_mcp_tool` via `tools/mcp_client.py` | read/write (policy-gated) | Lokaler MCP-Client ruft erlaubte Tools; Ergebnisse fließen in Research-/Coding-Kontext | medium-high |
+| ResearcherAgent (Gemini) | MCP-Function-Calls | read (policy-gated) | Ruft erlaubte MCP-Tools während des eigenen Turns auf | medium |
+| CoderAgent (DeepSeek Flash) | MCP-Function-Calls | read (policy-gated) | Ruft erlaubte MCP-Tools während des eigenen Turns auf; Writes bleiben HITL-gated | medium |
 | CoderAgent (DeepSeek Flash) | `call_deepseek` | API-Tool | vollständige Dateiinhalte vorschlagen | medium — braucht `DEEPSEEK_API_KEY` |
 | CoderAgent (DeepSeek Flash) | `apply_changes` (via `execute_write`) | write | Code-Änderungen ins Projekt schreiben | high — **HITL-Pflicht vor Ausführung** |
 
@@ -285,7 +288,12 @@ FIX INSTRUCTIONS:
 |------|-------|------|-----------------|
 | Write-Tool | `execute_write` (nach DeepSeek-Flash-Vorschlag) | high | Ja — exakter Diff/Dateiliste muss vor Ausführung freigegeben werden |
 
-**MCP integrations:** Keine — Gemini und DeepSeek werden über schlanke, selbst geschriebene API-Wrapper angesprochen (`tools/call_gemini.py`, `tools/call_deepseek.py`), nicht über MCP-Server. Könnte später auf MCP migriert werden, falls offizielle MCP-Server für Gemini/DeepSeek verfügbar werden.
+**MCP integrations:** Der lokale Superhirn-Prozess kann über das offizielle
+`mcp`-SDK mit MCP-Servern sprechen (`tools/mcp_client.py`). Die Worker-APIs
+erhalten die Ergebnisse als Kontext; eine strikte Policy in
+`tools/mcp_policy.py` erzwingt Default-Deny pro Agent, Server und Tool.
+Gemini und DeepSeek erhalten die erlaubten Tools als native Function-Calls;
+`tools/mcp_tool_bridge.py` übersetzt MCP-Schemas und führt Calls lokal aus.
 
 ---
 

@@ -1,12 +1,24 @@
 import json
 import os
 import urllib.request
+from typing import Callable
 
 import config
 from tools.context import format_context
 from tools.jsonutil import extract_json_object
 from tools.retry import call_with_backoff
 from tools.usage import normalize_gemini_usage
+
+
+def _gemini_tool_declarations(specs: list[dict]) -> list[dict]:
+    return [
+        {
+            "name": spec["key"],
+            "description": spec["description"],
+            "parameters": spec["input_schema"],
+        }
+        for spec in specs
+    ]
 
 
 def _post_json(url: str, payload: dict, headers: dict, timeout: int) -> dict:
@@ -46,6 +58,8 @@ def call_gemini(
     task_type: str,
     project_context: dict[str, str] | None = None,
     mock: bool = False,
+    tools: list[dict] | None = None,
+    tool_executor: Callable[[str, dict], str] | None = None,
 ) -> dict:
     """ResearcherAgent wrapper (AGENT_ARCH.md). Gemini gets its own read access to
     `project_files` and returns {findings: [...], summary: str}. Real calls need
@@ -80,31 +94,54 @@ def call_gemini(
         "contents": [{"parts": [{"text": prompt}]}],
         "generationConfig": generation_config,
     }
+    if tools:
+        payload["tools"] = [{"functionDeclarations": _gemini_tool_declarations(tools)}]
 
-    try:
-        response = call_with_backoff(
-            lambda: _post_json(
-                url, payload, {"Content-Type": "application/json"}, timeout=config.GEMINI_TIMEOUT
+    rounds = 0
+    while True:
+        try:
+            response = call_with_backoff(
+                lambda: _post_json(
+                    url, payload, {"Content-Type": "application/json"}, timeout=config.GEMINI_TIMEOUT
+                )
             )
-        )
-    except urllib.error.HTTPError as e:
-        if e.code == 404:
-            raise ValueError(
-                f"Gemini model {model!r} is not available (retired or unknown). "
-                "Set GOOGLE_MODEL to a supported model such as 'gemini-pro-latest'."
-            ) from e
-        raise
+        except urllib.error.HTTPError as e:
+            if e.code == 404:
+                raise ValueError(
+                    f"Gemini model {model!r} is not available (retired or unknown). "
+                    "Set GOOGLE_MODEL to a supported model such as 'gemini-pro-latest'."
+                ) from e
+            raise
 
-    try:
         candidate = response["candidates"][0]
-        text = candidate["content"]["parts"][0]["text"]
-    except (KeyError, IndexError, TypeError) as e:
-        raise ValueError(f"Gemini returned an unexpected response shape: {e}") from e
+        parts = candidate["content"]["parts"]
+        text_parts = [p.get("text", "") for p in parts if "text" in p]
+        call_parts = [p.get("functionCall") for p in parts if "functionCall" in p]
 
-    if candidate.get("finishReason") == "MAX_TOKENS":
-        raise ValueError("Gemini response was truncated (finishReason=MAX_TOKENS)")
-    if not text.strip():
-        raise ValueError("Gemini returned empty message content")
+        if not call_parts:
+            text = "".join(text_parts)
+            if candidate.get("finishReason") == "MAX_TOKENS":
+                raise ValueError("Gemini response was truncated (finishReason=MAX_TOKENS)")
+            if not text.strip():
+                raise ValueError("Gemini returned empty message content")
+            break
+
+        if not tool_executor:
+            raise ValueError("Gemini requested a tool call but no MCP executor is configured")
+        rounds += 1
+        if rounds > config.WORKER_TOOL_MAX_ROUNDS:
+            raise ValueError(f"Gemini exceeded {config.WORKER_TOOL_MAX_ROUNDS} MCP tool rounds")
+
+        responses = []
+        for call in call_parts:
+            key = call.get("name", "")
+            args = call.get("args") or {}
+            result = tool_executor(key, args)
+            responses.append(
+                {"functionResponse": {"name": key, "response": {"result": result}}}
+            )
+        payload["contents"].append({"role": "model", "parts": parts})
+        payload["contents"].append({"role": "user", "parts": responses})
 
     try:
         parsed = extract_json_object(text)

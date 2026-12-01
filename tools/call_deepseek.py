@@ -1,12 +1,123 @@
 import json
 import os
 import urllib.request
+from typing import Callable
 
 import config
 from tools.context import format_context
 from tools.jsonutil import extract_json_object
 from tools.retry import call_with_backoff
 from tools.usage import normalize_openai_usage
+
+
+def _openai_tool_schemas(specs: list[dict]) -> list[dict]:
+    return [
+        {
+            "type": "function",
+            "function": {
+                "name": spec["key"],
+                "description": spec["description"],
+                "parameters": spec["input_schema"],
+            },
+        }
+        for spec in specs
+    ]
+
+
+def _call_deepseek_with_tools(
+    *,
+    model: str,
+    system_prompt: str,
+    prompt: str,
+    tools: list[dict],
+    tool_executor: Callable[[str, dict], str],
+) -> dict:
+    api_key = os.environ.get("DEEPSEEK_API_KEY")
+    if not api_key:
+        raise RuntimeError("DEEPSEEK_API_KEY is not set — cannot call DeepSeek in non-mock mode")
+
+    url = "https://api.deepseek.com/chat/completions"
+    payload = {
+        "model": model,
+        "messages": [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": prompt},
+        ],
+        "temperature": 0,
+        "response_format": {"type": "json_object"},
+        "tools": _openai_tool_schemas(tools),
+    }
+    headers = {
+        "Content-Type": "application/json",
+        "Authorization": f"Bearer {api_key}",
+    }
+
+    max_tokens = config.DEEPSEEK_MAX_TOKENS
+    rounds = 0
+    while True:
+        payload["max_tokens"] = max_tokens
+        response = call_with_backoff(
+            lambda: _post_json(url, payload, headers, timeout=config.DEEPSEEK_TIMEOUT)
+        )
+        choice = response["choices"][0]
+        message = choice.get("message") or {}
+        tool_calls = message.get("tool_calls")
+        if tool_calls:
+            rounds += 1
+            if rounds > config.WORKER_TOOL_MAX_ROUNDS:
+                raise ValueError(
+                    f"DeepSeek exceeded {config.WORKER_TOOL_MAX_ROUNDS} MCP tool rounds"
+                )
+            payload["messages"].append(
+                {
+                    "role": "assistant",
+                    "content": message.get("content"),
+                    "tool_calls": tool_calls,
+                }
+            )
+            for call in tool_calls:
+                function = call.get("function") or {}
+                key = function.get("name", "")
+                try:
+                    arguments = json.loads(function.get("arguments") or "{}")
+                except json.JSONDecodeError:
+                    arguments = {}
+                result = tool_executor(key, arguments)
+                payload["messages"].append(
+                    {
+                        "role": "tool",
+                        "tool_call_id": call.get("id", ""),
+                        "content": result,
+                    }
+                )
+            continue
+
+        text = message.get("content") or ""
+        if choice.get("finish_reason") == "length":
+            if max_tokens >= config.DEEPSEEK_MAX_TOKENS_CEILING:
+                raise ValueError(
+                    f"DeepSeek response still truncated at max_tokens={max_tokens}; "
+                    "split the change into smaller files/steps or raise "
+                    "DEEPSEEK_MAX_TOKENS_CEILING"
+                )
+            max_tokens = min(max_tokens * 2, config.DEEPSEEK_MAX_TOKENS_CEILING)
+            continue
+        break
+
+    if not text.strip():
+        raise ValueError(
+            "DeepSeek returned empty message content (a reasoning model may have "
+            "consumed the whole max_tokens budget)"
+        )
+    try:
+        parsed = extract_json_object(text)
+    except ValueError as e:
+        raise ValueError(
+            f"DeepSeek returned a response the verifier would reject: {e}"
+        ) from e
+    parsed["usage"] = normalize_openai_usage(response.get("usage", {}))
+    parsed["model"] = response.get("model", model)
+    return parsed
 
 
 def _post_json(url: str, payload: dict, headers: dict, timeout: int) -> dict:
@@ -147,6 +258,8 @@ def call_deepseek(
     project_path: str,
     project_context: dict[str, str] | None = None,
     mock: bool = False,
+    tools: list[dict] | None = None,
+    tool_executor: Callable[[str, dict], str] | None = None,
 ) -> dict:
     """CoderAgent wrapper. Uses the cheap/fast coder model (deepseek-flash) and
     proposes changes but never writes them itself — `write_executed` is always
@@ -173,10 +286,19 @@ def call_deepseek(
     prompt = _build_coder_prompt(
         detail_prompt, research_findings, project_files, project_path, project_context
     )
-    parsed = call_deepseek_json(
-        model=config.DEEPSEEK_CODER_MODEL,
-        system_prompt=_CODER_SYSTEM_PROMPT,
-        prompt=prompt,
-    )
+    if tools:
+        parsed = _call_deepseek_with_tools(
+            model=config.DEEPSEEK_CODER_MODEL,
+            system_prompt=_CODER_SYSTEM_PROMPT,
+            prompt=prompt,
+            tools=tools,
+            tool_executor=tool_executor,
+        )
+    else:
+        parsed = call_deepseek_json(
+            model=config.DEEPSEEK_CODER_MODEL,
+            system_prompt=_CODER_SYSTEM_PROMPT,
+            prompt=prompt,
+        )
     parsed["write_executed"] = False  # never trust the model's own claim
     return parsed

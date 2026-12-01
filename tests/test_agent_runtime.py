@@ -1,5 +1,6 @@
 import tools.agent_runtime as runtime
 from tools.agent_runtime import (
+    AgentState,
     AutoApproveHitl,
     Budget,
     HitlDecision,
@@ -809,3 +810,97 @@ def test_resumed_session_without_plan_scope_files_leaves_guard_inactive(tmp_path
     )
 
     assert state.plan_scope_files == []
+
+
+def test_call_mcp_tool_is_policy_checked_and_recorded(monkeypatch, tmp_path):
+    monkeypatch.setattr(
+        runtime,
+        "call_mcp_tool",
+        lambda server, tool, arguments: {"tool": tool, "result": "readonly result"},
+    )
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "app.py").write_text("x = 1\n")
+    state = AgentState(
+        user_prompt="collect db data",
+        task_type="audit",
+        project_path=str(project),
+        project_files=["app.py"],
+        project_context={"app.py": "x = 1\n"},
+        mcp_config={
+            "servers": {
+                "pg": {"command": "postgres-mcp", "args": ["--access-mode=restricted"]}
+            },
+            "policy": {"orchestrator": {"pg": ["execute_sql"]}},
+        },
+    )
+    decisions = ScriptedDecisionMaker(
+        [
+            {
+                "thought": "query db",
+                "action": "call_mcp_tool",
+                "args": {"server": "pg", "tool": "execute_sql", "arguments": {"sql": "select 1"}},
+            },
+            {"thought": "done", "action": "finish", "args": {"report": "ok", "outcome": "solved"}},
+        ]
+    )
+
+    final = run_autonomous(
+        user_prompt="collect db data",
+        task_type="audit",
+        project_path=str(project),
+        project_files=["app.py"],
+        project_context={"app.py": "x = 1\n"},
+        hitl=AutoApproveHitl(),
+        decision_maker=decisions,
+        mock=True,
+        initial_state=state,
+    )
+
+    assert "error" not in final.history[0]["result"]
+    assert final.history[0]["result"]["server"] == "pg"
+    assert final.history[0]["result"]["tool"] == "execute_sql"
+    assert final.mcp_tool_results[0]["result"] == "readonly result"
+
+
+def test_call_mcp_tool_denies_tool_not_in_policy(tmp_path):
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "app.py").write_text("x = 1\n")
+    state = AgentState(
+        user_prompt="collect db data",
+        task_type="audit",
+        project_path=str(project),
+        project_files=["app.py"],
+        project_context={"app.py": "x = 1\n"},
+        mcp_config={
+            "servers": {
+                "pg": {"command": "postgres-mcp", "args": ["--access-mode=restricted"]}
+            },
+            "policy": {"orchestrator": {"pg": ["list_schemas"]}},
+        },
+    )
+    decisions = ScriptedDecisionMaker(
+        [
+            {
+                "thought": "query db",
+                "action": "call_mcp_tool",
+                "args": {"server": "pg", "tool": "execute_sql", "arguments": {"sql": "select 1"}},
+            },
+            {"thought": "done", "action": "finish", "args": {"report": "ok", "outcome": "blocked"}},
+        ]
+    )
+
+    final = run_autonomous(
+        user_prompt="collect db data",
+        task_type="audit",
+        project_path=str(project),
+        project_files=["app.py"],
+        project_context={"app.py": "x = 1\n"},
+        hitl=AutoApproveHitl(),
+        decision_maker=decisions,
+        mock=True,
+        initial_state=state,
+    )
+
+    assert final.history[0]["result"]["error"] == "mcp_policy_denied"
