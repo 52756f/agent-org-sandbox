@@ -53,3 +53,23 @@ die Runden über `SUPERHIRN_WORKER_TOOL_MAX_ROUNDS` (Default 8).
   Superhirn-Session speichert nur Servernamen und Policy, keine `env`-Werte.
 - HTTP-MCP-Server nur auf Loopback betreiben, sofern sie keine eigene
   Authentifizierung haben.
+
+## Eigener Postgres-Server
+
+Alternativ kann der read-only-psycopg-Server aus
+`/root/postgres-mcp-server` verwendet werden:
+
+```json
+{
+  "servers": {
+    "postgres": {
+      "command": "/root/postgres-mcp-server/.venv/bin/python",
+      "args": ["/root/postgres-mcp-server/server.py"],
+      "env": {"POSTGRES_URL": "postgresql://superhirn_ro@127.0.0.1:5432/xai"}
+    }
+  },
+  "policy": {
+    "researcher": {"postgres": ["list_tables", "run_readonly_query"]}
+  }
+}
+```

@@ -46,7 +46,7 @@ def format_tool_list(tools: list[Any]) -> list[dict[str, Any]]:
     ]
 
 
-async def _stdio_session(server: dict[str, Any]):
+def _stdio_session(server: dict[str, Any]):
     params = StdioServerParameters(
         command=server["command"],
         args=list(server.get("args") or []),
@@ -55,34 +55,40 @@ async def _stdio_session(server: dict[str, Any]):
     return stdio_client(params)
 
 
-async def _http_session(server: dict[str, Any]):
+def _http_session(server: dict[str, Any]):
     return streamable_http_client(server["url"])
 
 
-async def _with_session(server: dict[str, Any]):
-    ctx = _stdio_session(server) if "command" in server else _http_session(server)
-    async with ctx as streams:
-        if "command" in server:
+async def _list_tools(server: dict[str, Any]) -> list[Any]:
+    if "command" in server:
+        async with _stdio_session(server) as streams:
             read_stream, write_stream = streams
-        else:
-            read_stream, write_stream, _ = streams
+            async with ClientSession(read_stream, write_stream) as session:
+                await session.initialize()
+                result = await session.list_tools()
+                return list(result.tools)
+    async with _http_session(server) as streams:
+        read_stream, write_stream, _ = streams
         async with ClientSession(read_stream, write_stream) as session:
             await session.initialize()
-            yield session
-
-
-async def _list_tools(server: dict[str, Any]) -> list[Any]:
-    async for session in _with_session(server):
-        result = await session.list_tools()
-        return list(result.tools)
-    return []
+            result = await session.list_tools()
+            return list(result.tools)
 
 
 async def _call_tool(server: dict[str, Any], tool: str, arguments: dict[str, Any]) -> str:
-    async for session in _with_session(server):
-        result = await session.call_tool(tool, arguments=arguments)
-        return format_tool_result(result)
-    return ""
+    if "command" in server:
+        async with _stdio_session(server) as streams:
+            read_stream, write_stream = streams
+            async with ClientSession(read_stream, write_stream) as session:
+                await session.initialize()
+                result = await session.call_tool(tool, arguments=arguments)
+                return format_tool_result(result)
+    async with _http_session(server) as streams:
+        read_stream, write_stream, _ = streams
+        async with ClientSession(read_stream, write_stream) as session:
+            await session.initialize()
+            result = await session.call_tool(tool, arguments=arguments)
+            return format_tool_result(result)
 
 
 def list_mcp_tools(server: dict[str, Any]) -> list[dict[str, Any]]:
