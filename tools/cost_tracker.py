@@ -7,6 +7,8 @@ MODEL_PRICING_PER_1M_USD = {
     "gemini-4-neon": {"input": 3.00, "output": 15.00},
     "gemini-4-hydrogen": {"input": 1.50, "output": 7.50},
     "gemini-3.5-flash-lite": {"input": 0.30, "output": 2.50},
+    # Promo through 2026-12-31; then $1.50 / $7.50 from 2027-01-01.
+    "gemini-3.8-flash": {"input": 0.75, "output": 3.75},
     # DeepSeek pricing-page snapshots conflict on these two: deepseek-flash is
     # consistent across sources ($0.14/$0.28), but deepseek-v4-pro has been
     # reported anywhere from $0.435/$0.87 (permanent price-cut rate) to
