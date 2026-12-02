@@ -76,6 +76,25 @@
 - **Approved by**: human (P2 auch beheben)
 
 ---
+
+### D-004 — Bugfix: Read-only-Audits zählen Lese-Dateien nicht als Write-Scope
+- **Date**: 2026-12-02 · **Task**: BeijShang flow_drift-Auswertung · **Type**: drift
+- **What was planned**: Ein reiner Reporting-Lauf ohne Codeänderungen sollte
+  mit einem sauberen `finish` und Report enden.
+- **What was done**: `collect_write_scope_files` respektiert jetzt das
+  deklarierte `file_scope.write`. Bei leerem Write-Scope (read-only Audit)
+  liefert es `[]`; Lese-/Analyse-Dateien in deepseek-Schritten werden nicht
+  mehr als zu schreibende Dateien gewertet. Legacy-Pläne ohne `file_scope`
+  behalten das alte Verhalten (deepseek-Schritt-Dateien).
+- **Why**: `definition_of_done` blockierte `finish: solved` mit
+  „write-scope files not applied“, obwohl der Plan nichts schreiben sollte.
+- **Alternatives considered**: `definition_of_done` bei leerem Write-Scope
+  pauschal durchlassen (verworfen — der Fehler lag in der Scope-Berechnung).
+- **Impact on other tasks**: Reporting-Läufe können abschließen; Code-Writes
+  bleiben unverändert über `submit_changes` → `execute_write` mit HITL-Gate.
+- **Approved by**: human („temp files schreiben dürfen, Code nur mit Freigabe“)
+
+---
 ## 2026-12-02 — Spec review: vibe-init
 > P0: 2 → 0 · P1: 3 → 0 · P2: 2
 > Action: fixed via "fix all"

@@ -85,7 +85,17 @@ def collect_scope_files(plan: dict) -> list[str]:
 
 
 def collect_write_scope_files(plan: dict) -> list[str]:
-    """Union of files named by coder (deepseek) steps only."""
+    """Union of files the plan may actually change.
+
+    The mandatory real-run plan declares the write scope explicitly via
+    ``file_scope.write``; only those files count as code-change targets. A
+    read-only audit names files under ``file_scope.read`` and in the coder
+    steps' ``files`` for analysis, not for writing. Legacy plans without a
+    ``file_scope`` fall back to the coder (deepseek) steps' files.
+    """
+    file_scope = plan.get("file_scope")
+    if isinstance(file_scope, dict) and isinstance(file_scope.get("write"), list):
+        return [path for path in file_scope["write"] if isinstance(path, str)]
     files: list[str] = []
     for step in plan.get("steps") or []:
         if step.get("agent") != "deepseek":
