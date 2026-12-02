@@ -846,6 +846,10 @@ def _execute_action(state: AgentState, decision: dict, hitl, *, mock: bool) -> d
                 "plan": plan,
                 "plan_change": "execution_details_only",
             }
+        state.plan = plan
+        state.plan_approved = False
+        state.plan_core = None
+        state.plan_feedback = ""
         decision_hitl = hitl.plan(plan, state)
         if decision_hitl.approved:
             final_plan = decision_hitl.edited_plan or plan

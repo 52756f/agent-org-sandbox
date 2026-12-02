@@ -22,6 +22,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from typing import Callable
 
 REPO_ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(REPO_ROOT))
@@ -443,6 +444,15 @@ def _edit_agent_plan(plan: dict) -> dict:
     return edited
 
 
+def _persist_checkpoint(sessions_dir: str, state: AgentState) -> str:
+    session_path = write_session_log(
+        sessions_dir,
+        {**state.to_dict(), "mode": "autonomous"},
+    )
+    print(f"Resume-Punkt: {session_path}")
+    return session_path
+
+
 class CliHitl:
     """Interactive HITL callbacks for the autonomous runtime."""
 
@@ -451,12 +461,16 @@ class CliHitl:
         project_path: Path,
         auto_approve_plan: bool = False,
         auto_approve_writes: bool = False,
+        persist: Callable | None = None,
     ):
         self.project_path = project_path
         self.auto_approve_plan = auto_approve_plan
         self.auto_approve_writes = auto_approve_writes
+        self.persist = persist
 
     def plan(self, plan: dict, state) -> HitlDecision:
+        if self.persist is not None:
+            self.persist(state)
         _print_plan(plan)
         if self.auto_approve_plan:
             return HitlDecision(approved=True)
@@ -578,6 +592,7 @@ def _run_autonomous_cli(
         project_path,
         auto_approve_plan=args.mock and args.yes,
         auto_approve_writes=args.yes,
+        persist=lambda state: _persist_checkpoint(args.sessions, state),
     )
 
     def observer(entry: dict, state) -> None:
@@ -706,7 +721,10 @@ def _resume_autonomous(args) -> int:
     project_context = load_project_context(str(project_path), project_files)
     state = AgentState.from_dict(data, project_context)
     if args.feedback:
-        state.last_write_feedback = args.feedback
+        if state.plan_approved:
+            state.last_write_feedback = args.feedback
+        else:
+            state.plan_feedback = args.feedback
     return _run_autonomous_cli(
         args,
         user_prompt,
