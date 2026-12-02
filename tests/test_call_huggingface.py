@@ -4,6 +4,20 @@ import pytest
 
 import tools.call_huggingface as huggingface_module
 from tools.call_huggingface import call_huggingface
+from tools.research_prompt import build_research_prompt
+
+
+def test_research_prompt_establishes_plan_boundaries_and_escalation():
+    prompt = build_research_prompt(
+        "Analysiere auth.py",
+        ["auth.py"],
+        "audit",
+        {"auth.py": "token = rotate()\n"},
+    )
+
+    assert "verbindlicher Arbeitsauftrag" in prompt
+    assert "selbst konkretisieren" in prompt
+    assert "an den Orchestrator zurueck" in prompt
 
 
 def test_mock_mode_returns_research_contract_without_token(monkeypatch):

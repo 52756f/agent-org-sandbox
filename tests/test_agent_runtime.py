@@ -1,3 +1,5 @@
+import json
+
 import tools.agent_runtime as runtime
 from tools.agent_runtime import (
     AgentState,
@@ -425,10 +427,124 @@ def test_real_run_blocks_everything_but_plan_before_human_approval(tmp_path):
         result = runtime._execute_action(state, action, AutoApproveHitl(), mock=False)
         assert result["error"] == "first_action_must_be_submit_plan"
 
-    result = runtime._execute_action(state, _plan_action(), AutoApproveHitl(), mock=False)
+    result = runtime._execute_action(
+        state,
+        {"action": "submit_plan", "args": {"plan": _mandatory_plan()}},
+        AutoApproveHitl(),
+        mock=False,
+    )
 
     assert result["plan_approved"] is True
     assert state.plan_approved is True
+
+
+def _mandatory_plan():
+    return {
+        "goal": "fix the bug",
+        "baseline": "app is broken",
+        "file_scope": {"read": ["app.py"], "write": ["app.py"]},
+        "steps": [
+            {
+                "id": "S1",
+                "agent": "gemini",
+                "goal": "diagnose",
+                "detail_prompt": "d",
+                "files": ["app.py"],
+                "depends_on": [],
+                "risks": [],
+                "done_when": "cause found",
+            },
+            {
+                "id": "S2",
+                "agent": "deepseek",
+                "goal": "fix",
+                "detail_prompt": "f",
+                "files": ["app.py"],
+                "depends_on": ["S1"],
+                "risks": [],
+                "done_when": "app works",
+            },
+        ],
+        "definition_of_done": ["tests pass"],
+        "inventory": {"targets": [{"file": "app.py"}]},
+    }
+
+
+def test_real_plan_shape_rejects_missing_mandatory_fields(tmp_path):
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "app.py").write_text("x = 1\n")
+    state = AgentState(
+        user_prompt="fix the bug",
+        task_type="audit",
+        project_path=str(project),
+        project_files=["app.py"],
+        project_context={"app.py": "x = 1\n"},
+        require_plan_approval=True,
+    )
+    incomplete = _mandatory_plan()
+    incomplete.pop("goal")
+    result = runtime._execute_action(
+        state,
+        {"action": "submit_plan", "args": {"plan": incomplete}},
+        AutoApproveHitl(),
+        mock=False,
+    )
+
+    assert "goal" in result["error"]
+
+
+def test_real_plan_change_control_reapproves_only_core_changes(tmp_path):
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "app.py").write_text("x = 1\n")
+    state = AgentState(
+        user_prompt="fix the bug",
+        task_type="audit",
+        project_path=str(project),
+        project_files=["app.py"],
+        project_context={"app.py": "x = 1\n"},
+        require_plan_approval=True,
+    )
+
+    class CountingHitl(AutoApproveHitl):
+        def __init__(self):
+            self.plan_calls = 0
+
+        def plan(self, plan, state):
+            self.plan_calls += 1
+            return HitlDecision(approved=True)
+
+    hitl = CountingHitl()
+    plan = _mandatory_plan()
+    first = runtime._execute_action(
+        state, {"action": "submit_plan", "args": {"plan": plan}}, hitl, mock=False
+    )
+    assert first["plan_approved"] is True
+    assert hitl.plan_calls == 1
+
+    detail_only = json.loads(json.dumps(plan))
+    detail_only["steps"][0]["detail_prompt"] = "refined execution detail"
+    second = runtime._execute_action(
+        state,
+        {"action": "submit_plan", "args": {"plan": detail_only}},
+        hitl,
+        mock=False,
+    )
+    assert second["plan_approved"] is True
+    assert second["plan_change"] == "execution_details_only"
+    assert hitl.plan_calls == 1
+
+    core_change = json.loads(json.dumps(plan))
+    core_change["goal"] = "different goal"
+    third = runtime._execute_action(
+        state,
+        {"action": "submit_plan", "args": {"plan": core_change}},
+        hitl,
+        mock=False,
+    )
+    assert third["plan_approved"] is True
+    assert hitl.plan_calls == 2
 
 
 def test_context_for_loads_newly_requested_files(tmp_path):
@@ -929,6 +1045,7 @@ def test_decision_prompt_lists_allowed_mcp_servers_and_tools(tmp_path):
 
     assert "MCP-SERVER (ORCHESTRATOR):" in prompt
     assert "- postgres: list_tables, run_readonly_query" in prompt
+    assert "Gesamtplan ist verbindlich" in prompt
 
 
 def test_call_mcp_tool_denies_tool_not_in_policy(tmp_path):

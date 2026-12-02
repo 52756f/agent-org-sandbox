@@ -98,6 +98,7 @@ class AgentState:
     mcp_tool_results: list[dict] = field(default_factory=list)
     plan: dict | None = None
     plan_approved: bool = False
+    plan_core: dict | None = None
     plan_feedback: str = ""
     plan_rejections: int = 0
     plan_scope_files: list[str] = field(default_factory=list)
@@ -132,6 +133,7 @@ class AgentState:
             "mcp_tool_results": self.mcp_tool_results[-10:],
             "plan": self.plan,
             "plan_approved": self.plan_approved,
+            "plan_core": self.plan_core,
             "plan_feedback": self.plan_feedback,
             "plan_rejections": self.plan_rejections,
             "plan_scope_files": self.plan_scope_files,
@@ -172,6 +174,7 @@ class AgentState:
         state.plan = data.get("plan")
         state.mcp_tool_results = list(data.get("mcp_tool_results") or [])
         state.plan_approved = bool(data.get("plan_approved"))
+        state.plan_core = data.get("plan_core")
         state.plan_feedback = data.get("plan_feedback", "")
         state.plan_rejections = int(data.get("plan_rejections") or 0)
         state.plan_scope_files = list(data.get("plan_scope_files") or [])
@@ -244,6 +247,72 @@ def validate_agent_plan(plan: dict) -> tuple[bool, str]:
         ):
             return False, f"plan: step {step.get('step')} 'files' must be a list of strings"
     return True, "plan: ok"
+
+
+def _mandatory_plan_shape(plan: dict) -> tuple[bool, str]:
+    """Real-run plan contract: intent, boundaries, work, risk, and done criteria."""
+    for field in ("goal", "baseline"):
+        if not isinstance(plan.get(field), str) or not plan[field].strip():
+            return False, f"plan: '{field}' is required"
+    file_scope = plan.get("file_scope")
+    if not isinstance(file_scope, dict):
+        return False, "plan: 'file_scope' must be an object"
+    for key in ("read", "write"):
+        value = file_scope.get(key)
+        if not isinstance(value, list) or not all(isinstance(p, str) for p in value):
+            return False, f"plan: file_scope.{key} must be a list of paths"
+    steps = plan.get("steps")
+    for step in steps:
+        if not isinstance(step.get("id"), str) or not step["id"].strip():
+            return False, f"plan: every step needs an 'id'"
+        if not isinstance(step.get("done_when"), str) or not step["done_when"].strip():
+            return False, f"plan: step {step.get('id')} needs 'done_when'"
+        depends_on = step.get("depends_on")
+        if depends_on is not None and (
+            not isinstance(depends_on, list)
+            or not all(isinstance(d, str) for d in depends_on)
+        ):
+            return False, f"plan: step {step.get('id')} 'depends_on' must be a list"
+        risks = step.get("risks")
+        if risks is not None and (
+            not isinstance(risks, list) or not all(isinstance(r, str) for r in risks)
+        ):
+            return False, f"plan: step {step.get('id')} 'risks' must be a list"
+    dod = plan.get("definition_of_done")
+    if not isinstance(dod, list) or not dod or not all(isinstance(d, str) for d in dod):
+        return False, "plan: 'definition_of_done' must be a non-empty list"
+    return True, "plan: mandatory shape ok"
+
+
+def _plan_core(plan: dict) -> dict:
+    """Only the parts a human must re-approve when they change."""
+    return {
+        "goal": plan.get("goal"),
+        "file_scope": plan.get("file_scope"),
+        "steps": [
+            {
+                "id": step.get("id"),
+                "agent": step.get("agent"),
+                "goal": step.get("goal"),
+                "done_when": step.get("done_when"),
+            }
+            for step in plan.get("steps") or []
+        ],
+    }
+
+
+def _same_plan_core(left: dict | None, right: dict | None) -> bool:
+    return isinstance(left, dict) and isinstance(right, dict) and left == right
+
+
+def _install_approved_plan(state: AgentState, plan: dict) -> None:
+    state.plan = plan
+    state.plan_approved = True
+    state.plan_feedback = ""
+    state.plan_core = _plan_core(plan)
+    state.plan_scope_files = collect_scope_files(plan)
+    state.plan_write_scope_files = collect_write_scope_files(plan)
+    state.inventory = plan.get("inventory")
 
 
 def validate_plan_gates(
@@ -436,12 +505,17 @@ WERKZEUGE (genau eines waehlen):
 - call_mcp_tool: args={{"server": str, "tool": str, "arguments": object}}. Fuehrt ein von der MCP-Policy erlaubtes Tool lokal aus. Ergebnis landet im naechsten Research-/Coding-Kontext.
 - search_files: args={{"query": str, "files": [str] (optional, Default: REPO-DATEIEN)}}. Read-only Volltextsuche ueber Dateiinhalte; kostenlos (kein Modell-/API-Call, zaehlt nicht gegen das Agent-Call-Budget).
 - discard_patch: args={{"patch_index": int, "reason": str}}. Verwirft einen unvollstaendigen/duplizierten Patch.
-- submit_plan: args={{"plan": {{"summary": str, "steps": [{{"step": int, "agent": "gemini"|"deepseek", "goal": str, "detail_prompt": str, "files": [str]}}], "open_questions": [str], "inventory": {{"template": [str], "targets": [{{"file": str, "required": bool, "note": str}}]}}}}}}. HITL-Checkpoint 1. Fuer audit ist inventory PFLICHT (Bestandsaufnahme: welche Dateien muessen sich aendern, mit Vorbild). Die Runtime prueft, dass der deepseek-Write-Scope alle required targets abdeckt.
+- submit_plan: args={{"plan": {{"goal": str, "baseline": str, "file_scope": {{"read": [str], "write": [str]}}, "steps": [{{"id": str, "agent": "gemini"|"deepseek", "goal": str, "detail_prompt": str, "files": [str], "depends_on": [str], "risks": [str], "done_when": str}}], "definition_of_done": [str], "open_questions": [str], "inventory": ...}}}}. HITL-Checkpoint 1. Der Plan benennt Ziel, Ausgangslage, Verantwortlichkeiten, Datei-Scope, Abhaengigkeiten, Risiken und Erfolgskriterien. Bei Schreibschritten ist inventory mit required targets noetig.
 - submit_changes: args={{"patch_index": int}}. HITL-Checkpoint 2; schreibt erst nach Freigabe. Bei mehreren offenen Patches ist patch_index Pflicht.
 - finish: args={{"report": str, "outcome": "solved"|"partial"|"blocked"}}. Abschluss. "solved" wird blockiert, solange nicht alle Write-Scope-Dateien applied sind.
 - abort: args={{"reason": str}}. Abbruch.
 
 REGELN:
+- Der freigegebene Gesamtplan ist verbindlich. Der Orchestrator leitet daraus
+  rollenbezogene Arbeitsauftraege ab. Researcher und Coder duerfen das Wie
+  innerhalb der vorgegebenen Ziele, Berechtigungen und Grenzen konkretisieren.
+  Aenderungen an Ziel, Scope oder wesentlichen Anforderungen muessen an den
+  Orchestrator zurueckgemeldet und neu freigegeben werden.
 - Wenn require_plan_approval=true und PLAN-STATUS NICHT APPROVED ist, MUSS die
   allererste Aktion submit_plan sein. Vor menschlicher Freigabe sind MCP,
   Research, Coding, search_files und finish verboten; nur submit_plan und abort
@@ -449,6 +523,10 @@ REGELN:
 - Bei vielen REPO-DATEIEN lieber zuerst search_files nutzen, statt Dateien fuer
   delegate_research/delegate_coding zu erraten — kostet kein Budget.
 - Vor delegate_coding muss submit_plan vom Menschen freigegeben sein.
+- Nach Freigabe duerfen nur Ausfuehrungsdetails praezisiert werden, ohne neuen
+  Checkpoint. Aenderungen an Ziel, Datei-Scope oder wesentlichen Schritten
+  (id, agent, goal, done_when) erfordern erneut submit_plan mit menschlicher
+  Freigabe; die Runtime vergleicht dazu den freigegebenen Plan-Kern.
 - Bei audit vor submit_plan immer eine Bestandsaufnahme (inventory) machen;
   der deepseek-Schritt muss alle required targets als files nennen.
 - Wenn ein Patch offen ist (nicht applied, nicht rejected): zuerst submit_changes.
@@ -751,28 +829,39 @@ def _execute_action(state: AgentState, decision: dict, hitl, *, mock: bool) -> d
         ok, message = validate_agent_plan(plan)
         if not ok:
             return {"error": message}
+        if state.require_plan_approval and not mock:
+            ok, message = _mandatory_plan_shape(plan)
+            if not ok:
+                return {"error": message}
         ok, message = validate_plan_gates(plan, state.task_type, state.project_path)
         if not ok:
             return {"error": message}
+        if (
+            state.plan_approved
+            and _same_plan_core(state.plan_core, _plan_core(plan))
+        ):
+            _install_approved_plan(state, plan)
+            return {
+                "plan_approved": True,
+                "plan": plan,
+                "plan_change": "execution_details_only",
+            }
         decision_hitl = hitl.plan(plan, state)
         if decision_hitl.approved:
             final_plan = decision_hitl.edited_plan or plan
             ok, message = validate_agent_plan(final_plan)
             if not ok:
                 return {"error": f"edited plan invalid: {message}"}
+            if state.require_plan_approval and not mock:
+                ok, message = _mandatory_plan_shape(final_plan)
+                if not ok:
+                    return {"error": f"edited plan invalid: {message}"}
             ok, message = validate_plan_gates(
                 final_plan, state.task_type, state.project_path
             )
             if not ok:
                 return {"error": f"edited plan invalid: {message}"}
-            scope = collect_scope_files(final_plan)
-            write_scope = collect_write_scope_files(final_plan)
-            state.plan = final_plan
-            state.plan_approved = True
-            state.plan_feedback = ""
-            state.plan_scope_files = scope
-            state.plan_write_scope_files = write_scope
-            state.inventory = final_plan.get("inventory")
+            _install_approved_plan(state, final_plan)
             return {"plan_approved": True, "plan": final_plan}
         state.plan_rejections += 1
         state.plan_feedback = decision_hitl.feedback or "Plan abgelehnt."

@@ -13,6 +13,12 @@ def build_research_prompt(
     return (
         "Du bist ResearcherAgent in Superhirn. Recherchiere ausschliesslich das, "
         "was der Auftrag verlangt.\n"
+        "Dein Auftrag ist ein verbindlicher Arbeitsauftrag aus dem freigegebenen "
+        "Gesamtplan. Du darfst deine Vorgehensweise innerhalb der vorgegebenen "
+        "Ziele, Datei-Rechte und Grenzen selbst konkretisieren. Wenn du eine "
+        "Aenderung an Ziel, Scope oder wesentlichen Anforderungen fuer noetig "
+        "haelst, dokumentiere sie als finding und gib sie an den Orchestrator "
+        "zurueck; weite den Auftrag nicht eigenmaechtig aus.\n"
         f"task_type={task_type}\n"
         f"AUFTRAG:\n{detail_prompt}\n\n"
         f"PROJEKTDATEIEN (Pfade): {files}\n\n"

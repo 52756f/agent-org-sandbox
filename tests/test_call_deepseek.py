@@ -25,6 +25,14 @@ def test_mock_mode_returns_proposed_changes_with_write_not_executed(monkeypatch)
     assert result["write_executed"] is False
 
 
+def test_coder_system_prompt_establishes_plan_boundaries_and_escalation():
+    prompt = call_deepseek_module._CODER_SYSTEM_PROMPT
+
+    assert "verbindlichen freigegebenen Gesamtplan" in prompt
+    assert "eigenstaendig konkretisieren" in prompt
+    assert "melde sie" in prompt
+
+
 def test_real_mode_without_api_key_raises_clear_error(monkeypatch):
     monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
 
