@@ -1,0 +1,11 @@
+{
+  "phases": {
+    "1": {
+      "review": "passed",
+      "p0": 0,
+      "p1": 0,
+      "date": "2026-12-02",
+      "report": "vibe/reviews/phase-1-review.md"
+    }
+  }
+}

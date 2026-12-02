@@ -8,10 +8,11 @@ something that was not in its configured allow-list.
 from __future__ import annotations
 
 import re
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
-from tools.mcp_client import call_mcp_tool, list_mcp_tools
 from tools.event_log import emit
+from tools.mcp_client import call_mcp_tool, list_mcp_tools
 from tools.mcp_policy import policy_allows
 
 
@@ -38,9 +39,14 @@ def build_agent_mcp_context(
     for server, server_spec in servers.items():
         try:
             tools = list_mcp_tools(server_spec)
-        except Exception:
+        except Exception as exc:  # noqa: BLE001 — an unreachable server must not disable the rest
             # One unreachable MCP server must not silently disable all tools,
             # but the worker also never receives an unrestricted fallback.
+            emit(
+                "mcp_server_unavailable",
+                server=server,
+                error=str(exc),
+            )
             continue
         for tool in tools:
             name = tool.get("name")

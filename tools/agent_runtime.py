@@ -14,8 +14,8 @@ from __future__ import annotations
 
 import json
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Callable
 
 import config
 from tools.call_deepseek import call_deepseek_json
@@ -26,14 +26,6 @@ from tools.mcp_client import call_mcp_tool
 from tools.mcp_policy import policy_allows, redacted_mcp_config
 from tools.mcp_tool_bridge import build_agent_mcp_context
 from tools.path_safety import PathEscapeError, resolve_project_path
-from tools.plan_gates import (
-    collect_scope_files,
-    collect_write_scope_files,
-    definition_of_done,
-    validate_coder_scope,
-    validate_inventory,
-    validate_plan_roles,
-)
 from tools.pipeline import (
     HitlPending,
     execute_write,
@@ -41,6 +33,22 @@ from tools.pipeline import (
     run_research_step,
     verify_code_contract,
     verify_research_contract,
+)
+from tools.plan_contract import (
+    _install_approved_plan,
+    _mandatory_plan_shape,
+    _plan_core,
+    _same_plan_core,
+    validate_agent_plan,
+    validate_plan_gates,
+)
+from tools.plan_gates import definition_of_done
+from tools.prompt_digests import (
+    _agent_calls,
+    _clip,
+    _decision_prompt,
+    _mcp_digest,
+    _pending_patches,
 )
 
 ALLOWED_ACTIONS = {
@@ -51,6 +59,7 @@ ALLOWED_ACTIONS = {
     "search_files",
     "submit_plan",
     "submit_changes",
+    "complete_step",
     "finish",
     "abort",
 }
@@ -78,10 +87,10 @@ class HitlDecision:
 class AutoApproveHitl:
     """Used by --yes and tests. Never enable implicitly."""
 
-    def plan(self, plan: dict, state: "AgentState") -> HitlDecision:
+    def plan(self, plan: dict, state: AgentState) -> HitlDecision:
         return HitlDecision(approved=True)
 
-    def write(self, changes: list[dict], state: "AgentState") -> HitlDecision:
+    def write(self, changes: list[dict], state: AgentState) -> HitlDecision:
         return HitlDecision(approved=True)
 
 
@@ -93,6 +102,8 @@ class AgentState:
     project_files: list[str]
     project_context: dict[str, str]
     project_dossier: dict[str, str] = field(default_factory=dict)
+    mcp_tool_specs: list[dict] = field(default_factory=list)
+    completed_steps: list[str] = field(default_factory=list)
     repo_files: list[str] = field(default_factory=list)
     require_plan_approval: bool = True
     mcp_config: dict | None = None
@@ -135,6 +146,7 @@ class AgentState:
             "plan": self.plan,
             "plan_approved": self.plan_approved,
             "plan_core": self.plan_core,
+            "completed_steps": self.completed_steps,
             "plan_feedback": self.plan_feedback,
             "plan_rejections": self.plan_rejections,
             "plan_scope_files": self.plan_scope_files,
@@ -162,7 +174,7 @@ class AgentState:
         }
 
     @classmethod
-    def from_dict(cls, data: dict, project_context: dict[str, str]) -> "AgentState":
+    def from_dict(cls, data: dict, project_context: dict[str, str]) -> AgentState:
         state = cls(
             user_prompt=data["user_prompt"],
             task_type=data["task_type"],
@@ -176,6 +188,7 @@ class AgentState:
         state.mcp_tool_results = list(data.get("mcp_tool_results") or [])
         state.plan_approved = bool(data.get("plan_approved"))
         state.plan_core = data.get("plan_core")
+        state.completed_steps = list(data.get("completed_steps") or [])
         state.plan_feedback = data.get("plan_feedback", "")
         state.plan_rejections = int(data.get("plan_rejections") or 0)
         state.plan_scope_files = list(data.get("plan_scope_files") or [])
@@ -200,16 +213,6 @@ class AgentState:
         return state
 
 
-def _clip(text: str, limit: int) -> str:
-    if len(text) <= limit:
-        return text
-    return text[:limit] + f"\n... [gekuerzt: {len(text) - limit} Zeichen]"
-
-
-def _json(value: object, limit: int = 4000) -> str:
-    return _clip(json.dumps(value, ensure_ascii=False, default=str), limit)
-
-
 def _record_usage(state: AgentState, output: dict, provider: str, fallback: str) -> None:
     state.usage_records.append(
         {
@@ -227,135 +230,6 @@ def _safe_usage(usage: dict | None) -> dict:
         key: value if isinstance(value, (int, float)) else 0
         for key, value in usage.items()
     }
-
-
-def validate_agent_plan(plan: dict) -> tuple[bool, str]:
-    if not isinstance(plan, dict):
-        return False, "plan: not an object"
-    steps = plan.get("steps")
-    if not isinstance(steps, list) or not steps:
-        return False, "plan: missing or empty 'steps'"
-    for step in steps:
-        if not isinstance(step, dict):
-            return False, f"plan: step is not an object: {step!r}"
-        if step.get("agent") not in ("gemini", "deepseek"):
-            return False, f"plan: invalid agent {step.get('agent')!r}"
-        if not isinstance(step.get("goal"), str) or not step["goal"].strip():
-            return False, f"plan: step {step.get('step')} has no goal"
-        files = step.get("files")
-        if files is not None and (
-            not isinstance(files, list) or not all(isinstance(f, str) for f in files)
-        ):
-            return False, f"plan: step {step.get('step')} 'files' must be a list of strings"
-    return True, "plan: ok"
-
-
-def _mandatory_plan_shape(plan: dict) -> tuple[bool, str]:
-    """Real-run plan contract: intent, boundaries, work, risk, and done criteria."""
-    for field in ("goal", "baseline"):
-        if not isinstance(plan.get(field), str) or not plan[field].strip():
-            return False, f"plan: '{field}' is required"
-    file_scope = plan.get("file_scope")
-    if not isinstance(file_scope, dict):
-        return False, "plan: 'file_scope' must be an object"
-    for key in ("read", "write"):
-        value = file_scope.get(key)
-        if not isinstance(value, list) or not all(isinstance(p, str) for p in value):
-            return False, f"plan: file_scope.{key} must be a list of paths"
-    steps = plan.get("steps")
-    for step in steps:
-        if not isinstance(step.get("id"), str) or not step["id"].strip():
-            return False, f"plan: every step needs an 'id'"
-        if not isinstance(step.get("done_when"), str) or not step["done_when"].strip():
-            return False, f"plan: step {step.get('id')} needs 'done_when'"
-        depends_on = step.get("depends_on")
-        if depends_on is not None and (
-            not isinstance(depends_on, list)
-            or not all(isinstance(d, str) for d in depends_on)
-        ):
-            return False, f"plan: step {step.get('id')} 'depends_on' must be a list"
-        risks = step.get("risks")
-        if risks is not None and (
-            not isinstance(risks, list) or not all(isinstance(r, str) for r in risks)
-        ):
-            return False, f"plan: step {step.get('id')} 'risks' must be a list"
-    dod = plan.get("definition_of_done")
-    if not isinstance(dod, list) or not dod or not all(isinstance(d, str) for d in dod):
-        return False, "plan: 'definition_of_done' must be a non-empty list"
-    return True, "plan: mandatory shape ok"
-
-
-def _plan_core(plan: dict) -> dict:
-    """Only the parts a human must re-approve when they change."""
-    return {
-        "goal": plan.get("goal"),
-        "file_scope": plan.get("file_scope"),
-        "steps": [
-            {
-                "id": step.get("id"),
-                "agent": step.get("agent"),
-                "goal": step.get("goal"),
-                "done_when": step.get("done_when"),
-            }
-            for step in plan.get("steps") or []
-        ],
-    }
-
-
-def _same_plan_core(left: dict | None, right: dict | None) -> bool:
-    return isinstance(left, dict) and isinstance(right, dict) and left == right
-
-
-def _install_approved_plan(state: AgentState, plan: dict) -> None:
-    state.plan = plan
-    state.plan_approved = True
-    state.plan_feedback = ""
-    state.plan_core = _plan_core(plan)
-    state.plan_scope_files = collect_scope_files(plan)
-    state.plan_write_scope_files = collect_write_scope_files(plan)
-    state.inventory = plan.get("inventory")
-
-
-def approve_existing_plan(state: AgentState) -> tuple[bool, str]:
-    """Approve a validated plan already persisted at a HITL checkpoint."""
-    if not isinstance(state.plan, dict):
-        return False, "no plan available to approve"
-    ok, message = validate_agent_plan(state.plan)
-    if not ok:
-        return False, message
-    if state.require_plan_approval:
-        ok, message = _mandatory_plan_shape(state.plan)
-        if not ok:
-            return False, message
-    ok, message = validate_plan_gates(
-        state.plan, state.task_type, state.project_path
-    )
-    if not ok:
-        return False, message
-    _install_approved_plan(state, state.plan)
-    return True, "plan approved"
-
-
-def validate_plan_gates(
-    plan: dict, task_type: str, project_path: str
-) -> tuple[bool, str]:
-    """All deterministic plan gates before HITL Checkpoint 1."""
-    steps = plan.get("steps") or []
-    ok, message = validate_plan_roles(steps)
-    if not ok:
-        return ok, message
-    ok, message = validate_coder_scope(steps)
-    if not ok:
-        return ok, message
-    return validate_inventory(plan, task_type, project_path)
-
-
-def _agent_calls(state: AgentState) -> int:
-    return sum(
-        1
-        for entry in state.history
-        if entry.get("action") in ("delegate_research", "delegate_coding")
-    )
 
 
 def _research_bundle(state: AgentState) -> dict:
@@ -377,94 +251,6 @@ def _context_for(state: AgentState, files: list[str]) -> dict[str, str]:
     return context
 
 
-def _research_digest(state: AgentState) -> str:
-    if not state.research:
-        return "(noch keine Research-Ergebnisse)"
-    lines = []
-    for index, item in enumerate(state.research[-5:]):
-        output = item["output"]
-        lines.append(
-            f"[R{index}] task={item['task'][:200]}\n"
-            f"summary={str(output.get('summary', ''))[:1000]}"
-        )
-        for finding in (output.get("findings") or [])[:5]:
-            lines.append(
-                f"  - {finding.get('topic')}: {str(finding.get('finding'))[:500]} "
-                f"(source: {finding.get('source')})"
-            )
-    return _clip("\n".join(lines), 12000)
-
-
-def _patch_digest(state: AgentState) -> str:
-    if not state.patches:
-        return "(noch keine Code-Vorschlaege)"
-    lines = []
-    for index, patch in enumerate(state.patches):
-        files = [f"{c.get('action')}:{c.get('file')}" for c in patch["changes"]]
-        chars = sum(len(c.get("content") or "") for c in patch["changes"])
-        status = (
-            "applied"
-            if index in state.applied_patches
-            else "rejected"
-            if index in state.rejected_patches
-            else "PENDING"
-        )
-        lines.append(
-            f"[P{index}] task={patch['task'][:200]} files={', '.join(files)} "
-            f"chars={chars} status={status}"
-        )
-    return _clip("\n".join(lines), 6000)
-
-
-def _mcp_digest(state: AgentState) -> str:
-    if not state.mcp_tool_results:
-        return "(noch keine MCP-Tool-Ergebnisse)"
-    lines = []
-    for item in state.mcp_tool_results[-8:]:
-        lines.append(
-            f"- {item.get('server')}:{item.get('tool')} -> "
-            f"{_clip(str(item.get('result', '')), 2000)}"
-        )
-    return _clip("\n".join(lines), 12000)
-
-
-def _mcp_capabilities(state: AgentState) -> str:
-    if not state.mcp_config:
-        return "(keine MCP-Server konfiguriert)"
-    allowed_servers = (state.mcp_config.get("policy") or {}).get("orchestrator") or {}
-    lines = []
-    for server in sorted(allowed_servers):
-        tools = allowed_servers[server]
-        tool_list = "*" if tools == "*" else ", ".join(tools)
-        lines.append(f"- {server}: {tool_list}")
-    return "\n".join(lines) or "(keine MCP-Server fuer den Orchestrator freigegeben)"
-
-
-def _dossier_digest(state: AgentState, limit: int = 30000) -> str:
-    if not state.project_dossier:
-        return "(kein Projekt-Dossier geladen)"
-    blocks: list[str] = []
-    total = 0
-    for path in sorted(state.project_dossier):
-        content = state.project_dossier[path]
-        chunk = f"=== {path} ===\n{content}\n=== END {path} ==="
-        remaining = limit - total
-        if remaining <= 0:
-            blocks.append("... Dossier gekuerzt")
-            break
-        blocks.append(chunk[:remaining])
-        total += len(blocks[-1])
-    return _clip("\n\n".join(blocks), limit)
-
-
-def _pending_patches(state: AgentState) -> list[int]:
-    return [
-        index
-        for index in range(len(state.patches))
-        if index not in state.applied_patches and index not in state.rejected_patches
-    ]
-
-
 def _resolve_for_scope(path: str, project_path: str) -> str:
     """Normalizes a path for scope comparison (./app.py, src//x.py, an absolute
     path inside the project, and the plain relative form must all compare
@@ -482,116 +268,6 @@ def _files_outside_plan_scope(files: list[str], state: AgentState) -> list[str]:
         return []
     scope = {_resolve_for_scope(p, state.project_path) for p in state.plan_scope_files}
     return [f for f in files if _resolve_for_scope(f, state.project_path) not in scope]
-
-
-def _history_digest(state: AgentState) -> str:
-    if not state.history:
-        return "(noch keine Aktionen)"
-    return _clip(_json(state.history[-8:], 12000), 12000)
-
-
-def _decision_prompt(state: AgentState, budget: Budget) -> str:
-    usage = state.usage()
-    remaining_calls = max(0, budget.max_agent_calls - _agent_calls(state))
-    remaining_cost = max(0.0, budget.max_cost_usd - usage["estimated_cost_usd"])
-    pending = _pending_patches(state)
-    pending_block = (
-        f"OFFENE PATCHES: {pending}. Deine naechste Aktion MUSS submit_changes "
-        "sein (oder discard_patch fuer unvollstaendige Duplikate, dann neu "
-        "coden). Kein weiteres delegate_coding, solange ein Patch offen ist.\n"
-        if pending
-        else ""
-    )
-    return f"""Du bist der autonome Superhirn-Orchestrator. Du entscheidest pro Runde genau EINE naechste Aktion. Du recherchierst und codest nicht selbst.
-
-AUFTRAG:
-{state.user_prompt}
-
-TASK_TYPE: {state.task_type}
-PROJEKT-ROOT: {state.project_path}
-PROJEKTDATEIEN ({len(state.project_files)}): {", ".join(state.project_files[:200])}
-REPO-DATEIEN ({len(state.repo_files or state.project_files)}): {", ".join((state.repo_files or state.project_files)[:300])}
-
-PROJEKT-DOSSIER:
-{_dossier_digest(state)}
-
-PLAN-STATUS: {"APPROVED" if state.plan_approved else "NICHT APPROVED"}
-PLAN: {_json(state.plan, 4000) if state.plan else "(noch keiner)"}
-WRITE-SCOPE: {_json(state.plan_write_scope_files) if state.plan_write_scope_files else "(noch keiner)"}
-INVENTORY: {_json(state.inventory) if state.inventory else "(keine — fuer audit Pflicht)"}
-DEFINITION-OF-DONE: {_json(state.definition_of_done) if state.definition_of_done else "(noch nicht geprueft)"}
-LETZTES HUMAN-FEEDBACK: {state.last_write_feedback or state.plan_feedback or "(keines)"}
-
-RESEARCH:
-{_research_digest(state)}
-
-MCP-SERVER (ORCHESTRATOR):
-{_mcp_capabilities(state)}
-
-MCP-TOOL-ERGEBNISSE:
-{_mcp_digest(state)}
-
-CODE-VORSCHLAEGE:
-{_patch_digest(state)}
-
-{pending_block}
-BISHERIGE AKTIONEN (letzte 8):
-{_history_digest(state)}
-
-BUDGET: agent_calls_remaining={remaining_calls}, iterations_remaining={max(0, budget.max_iterations - len(state.history))}, cost_remaining_usd={remaining_cost:.2f}
-
-WERKZEUGE (genau eines waehlen):
-- delegate_research: args={{"task": str, "files": [str]}}. Read-only Recherche/Ursachenanalyse.
-- delegate_coding: args={{"task": str, "files": [str]}}. Erst nach approved Plan erlaubt.
-- call_mcp_tool: args={{"server": str, "tool": str, "arguments": object}}. Fuehrt ein von der MCP-Policy erlaubtes Tool lokal aus. Ergebnis landet im naechsten Research-/Coding-Kontext.
-- search_files: args={{"query": str, "files": [str] (optional, Default: REPO-DATEIEN)}}. Read-only Volltextsuche ueber Dateiinhalte; kostenlos (kein Modell-/API-Call, zaehlt nicht gegen das Agent-Call-Budget).
-- discard_patch: args={{"patch_index": int, "reason": str}}. Verwirft einen unvollstaendigen/duplizierten Patch.
-- submit_plan: args={{"plan": {{"goal": str, "baseline": str, "file_scope": {{"read": [str], "write": [str]}}, "steps": [{{"id": str, "agent": "gemini"|"deepseek", "goal": str, "detail_prompt": str, "files": [str], "depends_on": [str], "risks": [str], "done_when": str}}], "definition_of_done": [str], "open_questions": [str], "inventory": ...}}}}. HITL-Checkpoint 1. Der Plan benennt Ziel, Ausgangslage, Verantwortlichkeiten, Datei-Scope, Abhaengigkeiten, Risiken und Erfolgskriterien. Bei Schreibschritten ist inventory mit required targets noetig.
-- submit_changes: args={{"patch_index": int}}. HITL-Checkpoint 2; schreibt erst nach Freigabe. Bei mehreren offenen Patches ist patch_index Pflicht.
-- finish: args={{"report": str, "outcome": "solved"|"partial"|"blocked"}}. Abschluss. "solved" wird blockiert, solange nicht alle Write-Scope-Dateien applied sind.
-- abort: args={{"reason": str}}. Abbruch.
-
-REGELN:
-- Der freigegebene Gesamtplan ist verbindlich. Der Orchestrator leitet daraus
-  rollenbezogene Arbeitsauftraege ab. Researcher und Coder duerfen das Wie
-  innerhalb der vorgegebenen Ziele, Berechtigungen und Grenzen konkretisieren.
-  Aenderungen an Ziel, Scope oder wesentlichen Anforderungen muessen an den
-  Orchestrator zurueckgemeldet und neu freigegeben werden.
-- Wenn require_plan_approval=true und PLAN-STATUS NICHT APPROVED ist, MUSS die
-  allererste Aktion submit_plan sein. Vor menschlicher Freigabe sind MCP,
-  Research, Coding, search_files und finish verboten; nur submit_plan und abort
-  sind zulaessig. Nach Ablehnung muss submit_plan ueberarbeitet werden.
-- Bei vielen REPO-DATEIEN lieber zuerst search_files nutzen, statt Dateien fuer
-  delegate_research/delegate_coding zu erraten — kostet kein Budget.
-- Vor delegate_coding muss submit_plan vom Menschen freigegeben sein.
-- Nach Freigabe duerfen nur Ausfuehrungsdetails praezisiert werden, ohne neuen
-  Checkpoint. Aenderungen an Ziel, Datei-Scope oder wesentlichen Schritten
-  (id, agent, goal, done_when) erfordern erneut submit_plan mit menschlicher
-  Freigabe; die Runtime vergleicht dazu den freigegebenen Plan-Kern.
-- Bei audit vor submit_plan immer eine Bestandsaufnahme (inventory) machen;
-  der deepseek-Schritt muss alle required targets als files nennen.
-- Wenn ein Patch offen ist (nicht applied, nicht rejected): zuerst submit_changes.
-  Kein weiteres delegate_coding, bevor der Mensch diesen Patch freigegeben oder
-  abgelehnt hat.
-- Unvollstaendige oder duplizierte Patches mit discard_patch verwerfen, bevor
-  ein neuer, konsolidierter Patch erzeugt wird.
-- status=rejected bedeutet: bereits erledigt. Nicht erneut discard_patch;
-  mit dem naechsten offenen Patch weitermachen oder neu coden.
-- Fasse zusammenhaengende Plan-Schritte in EINEM delegate_coding-Auftrag
-  zusammen; jede Voll-Datei-Runde ist teuer.
-- Nenne in args.files alle Dateien, die der Worker lesen/aendern soll — auch
-  betroffene Tests. Die Runtime laedt angeforderte Dateien nach.
-- Bei Signatur-/API-Aenderungen die betroffenen Tests im selben Patch
-  aktualisieren (z. B. Test-Fakes mit neuer Signatur).
-- Jede Agentenantwort kritisch pruefen; bei Zweifeln weitere Research beauftragen.
-- Widerspruechliche Findings nicht ignorieren; Hypothesen pruefen lassen.
-- Keine Datei schreiben; submit_changes ist der einzige Weg, und der Mensch entscheidet.
-- Keine erfundenen Fakten. Stuetze Findings auf Datei-/Codebelege.
-- Budgets nicht ueberschreiten. Bei unloesbarem Auftrag: finish mit outcome=blocked.
-- outcome=solved nur, wenn alle Write-Scope-Dateien applied sind; sonst partial.
-- Antworte AUSSCHLIESSLICH mit JSON:
-  {{"thought": str, "assessment": {{"pass": bool, "reason": str, "issues": [str]}}, "action": str, "args": {{...}}}}
-"""
 
 
 class DeepSeekDecisionMaker:
@@ -959,6 +635,24 @@ def _execute_action(state: AgentState, decision: dict, hitl, *, mock: bool) -> d
         state.last_write_feedback = ""
         return {"written": applied, "patch_index": patch_index}
 
+    if action == "complete_step":
+        step_id = args.get("step_id")
+        if not isinstance(step_id, str) or not step_id.strip():
+            return {"error": "complete_step requires non-empty args.step_id"}
+        plan_step_ids = [
+            step.get("id")
+            for step in (state.plan or {}).get("steps", [])
+            if isinstance(step.get("id"), str)
+        ]
+        if step_id not in plan_step_ids:
+            return {"error": f"unknown plan step_id {step_id!r}"}
+        if step_id not in state.completed_steps:
+            state.completed_steps.append(step_id)
+        return {
+            "completed_step": step_id,
+            "completed_steps": list(state.completed_steps),
+        }
+
     if action == "finish":
         report = args.get("report")
         if not isinstance(report, str) or not report.strip():
@@ -966,6 +660,19 @@ def _execute_action(state: AgentState, decision: dict, hitl, *, mock: bool) -> d
         outcome = args.get("outcome", "solved")
         if outcome not in ("solved", "partial", "blocked"):
             return {"error": f"invalid outcome {outcome!r}"}
+        if not mock and outcome in ("partial", "solved") and state.plan:
+            required_steps = [
+                step.get("id")
+                for step in state.plan.get("steps") or []
+                if isinstance(step.get("id"), str)
+            ]
+            missing = [s for s in required_steps if s not in state.completed_steps]
+            if missing:
+                return {
+                    "error": "plan_steps_incomplete",
+                    "missing_steps": missing,
+                    "hint": "call complete_step for each step before finish",
+                }
         ok, message, missing = definition_of_done(
             state.applied_files,
             state.plan_write_scope_files,
@@ -1052,6 +759,13 @@ def run_autonomous(
             require_plan_approval=require_plan_approval,
             mcp_config=mcp_config,
         )
+    if state.mcp_config and not state.mcp_tool_specs:
+        try:
+            state.mcp_tool_specs, _ = build_agent_mcp_context(
+                state.mcp_config, "orchestrator"
+            )
+        except Exception as exc:  # noqa: BLE001 — spec loading must never abort a run
+            emit("mcp_tool_specs_failed", error=str(exc))
     budget = budget or Budget()
     if decision_maker is None:
         decision_maker = (

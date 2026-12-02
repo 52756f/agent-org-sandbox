@@ -1050,6 +1050,36 @@ def test_decision_prompt_lists_allowed_mcp_servers_and_tools(tmp_path):
     assert "flow_drift liegt in KnifeGate.pm" in prompt
 
 
+def test_decision_prompt_shows_mcp_tool_argument_schema(tmp_path):
+    state = AgentState(
+        user_prompt="query postgres",
+        task_type="audit",
+        project_path=str(tmp_path),
+        project_files=[],
+        project_context={},
+        mcp_config={
+            "servers": {"postgres": {"command": "postgres-mcp"}},
+            "policy": {"orchestrator": {"postgres": ["run_readonly_query"]}},
+        },
+        mcp_tool_specs=[
+            {
+                "server": "postgres",
+                "name": "run_readonly_query",
+                "description": "read-only sql",
+                "input_schema": {
+                    "type": "object",
+                    "properties": {"sql": {"type": "string"}},
+                },
+            }
+        ],
+    )
+
+    prompt = runtime._decision_prompt(state, Budget())
+
+    assert "postgres.run_readonly_query: read-only sql arguments=" in prompt
+    assert '"sql"' in prompt
+
+
 def test_call_mcp_tool_denies_tool_not_in_policy(tmp_path):
     project = tmp_path / "project"
     project.mkdir()
@@ -1149,4 +1179,56 @@ def test_finish_solved_blocked_until_all_write_scope_files_applied(monkeypatch, 
     assert solved["error"].startswith("definition_of_done")
     assert "gui.py" in solved["missing_files"]
     assert state.status == "done"
+    assert state.outcome == "partial"
+
+
+def test_finish_requires_all_plan_steps_completed(tmp_path):
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "app.py").write_text("x = 1\n")
+    state = AgentState(
+        user_prompt="fix the bug",
+        task_type="audit",
+        project_path=str(project),
+        project_files=["app.py"],
+        project_context={"app.py": "x = 1\n"},
+        require_plan_approval=False,
+    )
+    state.plan = {
+        "steps": [
+            {"id": "S1", "agent": "gemini", "goal": "diagnose", "done_when": "cause found"},
+            {"id": "S2", "agent": "deepseek", "goal": "fix", "done_when": "app works"},
+        ]
+    }
+    state.plan_approved = True
+    state.plan_scope_files = ["app.py"]
+    state.plan_write_scope_files = ["app.py"]
+    state.applied_files = ["app.py"]
+
+    blocked = runtime._execute_action(
+        state,
+        {"action": "finish", "args": {"report": "done", "outcome": "partial"}},
+        AutoApproveHitl(),
+        mock=False,
+    )
+
+    assert blocked["error"] == "plan_steps_incomplete"
+    assert set(blocked["missing_steps"]) == {"S1", "S2"}
+
+    for step_id in ("S1", "S2"):
+        runtime._execute_action(
+            state,
+            {"action": "complete_step", "args": {"step_id": step_id, "evidence": "ok"}},
+            AutoApproveHitl(),
+            mock=False,
+        )
+
+    done = runtime._execute_action(
+        state,
+        {"action": "finish", "args": {"report": "done", "outcome": "partial"}},
+        AutoApproveHitl(),
+        mock=False,
+    )
+
+    assert done.get("finished") is True
     assert state.outcome == "partial"

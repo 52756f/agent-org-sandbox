@@ -8,6 +8,7 @@ from superhirn import (
     _resolve_project,
     main,
 )
+from tools import project_context
 
 
 def test_discover_files_uses_filesystem_without_git(tmp_path, monkeypatch):
@@ -43,13 +44,13 @@ def test_discover_files_prioritizes_source_files_before_limit(tmp_path):
     source_dir = project / "src"
     data_dir.mkdir(parents=True)
     source_dir.mkdir()
-    for index in range(superhirn.MAX_DISCOVERED_FILES + 10):
+    for index in range(project_context.MAX_DISCOVERED_FILES + 10):
         (data_dir / f"{index:04d}.json").write_text("{}\n")
     (source_dir / "important.py").write_text("def run():\n    return True\n")
 
     files = _discover_files(project)
 
-    assert len(files) == superhirn.MAX_DISCOVERED_FILES
+    assert len(files) == project_context.MAX_DISCOVERED_FILES
     assert files[0] == "src/important.py"
 
 
@@ -57,9 +58,9 @@ def test_discover_files_uses_git_only_as_empty_tree_fallback(tmp_path, monkeypat
     project = tmp_path / "project"
     project.mkdir()
     (project / "tracked.py").write_text("tracked = True\n")
-    monkeypatch.setattr(superhirn, "_walk_project_files", lambda _path: [])
+    monkeypatch.setattr(project_context, "_walk_project_files", lambda _path: [])
     monkeypatch.setattr(
-        superhirn.subprocess,
+        project_context.subprocess,
         "run",
         lambda *args, **kwargs: type(
             "Result",
@@ -76,7 +77,7 @@ def test_resolve_project_uses_registry_selector(tmp_path, monkeypatch):
     project.mkdir()
     (project / "AGENTS.md").write_text("context")
     monkeypatch.setattr(
-        superhirn,
+        project_context,
         "_load_project_registry",
         lambda: [
             {

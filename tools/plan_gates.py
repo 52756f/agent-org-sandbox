@@ -133,6 +133,13 @@ def validate_inventory(
                 return False, f"inventory: template file not found: {ref}"
 
     if task_type == "audit":
+        write_steps = [
+            step
+            for step in plan.get("steps") or []
+            if step.get("agent") == "deepseek"
+        ]
+        if not write_steps:
+            return True, "inventory: ok (read-only audit, no write scope)"
         required = [
             t["file"]
             for t in inventory["targets"]

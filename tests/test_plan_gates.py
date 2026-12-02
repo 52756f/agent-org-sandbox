@@ -89,6 +89,19 @@ def test_inventory_covers_write_scope(tmp_path):
     assert ok is True, message
 
 
+def test_inventory_allows_read_only_audit_without_coder(tmp_path):
+    plan = {
+        "steps": [
+            {"step": 1, "agent": "gemini", "goal": "read-only analyse", "files": ["app.py"]}
+        ],
+        "inventory": {
+            "targets": [{"file": "app.py"}],
+        },
+    }
+    ok, message = validate_inventory(plan, "audit", str(tmp_path))
+    assert ok is True, message
+
+
 def test_collect_write_scope_only_counts_deepseek_steps():
     plan = {
         "steps": [
@@ -123,7 +136,7 @@ def test_definition_of_done_allows_solved_when_complete(tmp_path):
 
 
 def test_definition_of_done_allows_partial_with_gap(tmp_path):
-    ok, message, missing = definition_of_done(
+    ok, _message, missing = definition_of_done(
         applied_files=[],
         write_scope_files=["app.py"],
         project_path=str(tmp_path),
