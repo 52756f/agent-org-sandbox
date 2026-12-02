@@ -57,6 +57,25 @@
 `_load_project_registry`, `MAX_DISCOVERED_FILES`) in das neue Modul verschiebt.
 
 ---
+
+### D-003 — Nacharbeit: P2-Befunde behoben
+- **Date**: 2026-12-02 · **Task**: P2 auch beheben · **Type**: drift
+- **What was planned**: Die zwei verbleibenden P2-Punkte schließen.
+- **What was done**: `tools/mcp_client.py` fängt in `format_tool_result` nur
+  noch erwartete Fehler (`AttributeError`, `TypeError`, `ValueError`) und
+  meldet Serialisierungsfehler als `mcp_result_serialize_failed`-Event.
+  21 Ad-hoc-Root-Skripte (`fix_*`, `rerun_*`, `step3_*`, `step4_*`,
+  `debug_deepseek_once.py`) wurden nach `examples/` verschoben; neue
+  `ruff.toml` schließt `examples/` von Ruff aus (analog zu `pytest.ini`).
+- **Why**: Lint- und Verwirrungslast im Repo-Root beseitigen, ohne die
+  historischen Skripte zu löschen.
+- **Alternatives considered**: Löschen der Skripte (verworfen — nicht
+  wiederherstellbar) und Ruff-Fixes in den Skripten (verworfen — toter Code).
+- **Impact on other tasks**: `ruff check .` sinkt von 65 auf 39 Fehler; die
+  verbleibenden Fehler liegen in vorbestehendem Aktiv-Code.
+- **Approved by**: human (P2 auch beheben)
+
+---
 ## 2026-12-02 — Spec review: vibe-init
 > P0: 2 → 0 · P1: 3 → 0 · P2: 2
 > Action: fixed via "fix all"

@@ -5,8 +5,7 @@
 (none — all Phase-1 P1 resolved in the fix loop)
 
 ## Outstanding P2 issues
-- P2-001 — Breiter Exception-Handler in `mcp_client.py`
-- P2-002 — Ad-hoc-Root-Skripte liegen im Repo
+(none — P2-001 und P2-002 nachträglich behoben)
 
 ## Resolved issues
 - P0-001 — `tools/agent_runtime.py` >1000 Zeilen → zerlegt (888 Zeilen)
@@ -15,3 +14,5 @@
 - P1-002 — partial-Finish ohne Nachweis abgeschlossener Schritte
 - P1-003 — Nichterreichbare MCP-Server werden stillschweigend übersprungen
 - P1-004 — `field`-Import überschattet
+- P2-001 — Breiter Exception-Handler in `mcp_client.py` → erwartete Fehler gefangen, Event gemeldet
+- P2-002 — Ad-hoc-Root-Skripte → nach `examples/` verschoben und aus Ruff ausgeschlossen

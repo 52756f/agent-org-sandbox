@@ -1,0 +1,3 @@
+# One-off API drivers moved out of the active codebase (see pytest.ini).
+# They are kept as historical reference, not linted as production code.
+extend-exclude = ["examples"]

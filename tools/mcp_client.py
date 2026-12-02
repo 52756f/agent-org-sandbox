@@ -8,11 +8,12 @@ import os
 import re
 from typing import Any
 
-import config
-from tools.event_log import emit
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 from mcp.client.streamable_http import streamable_http_client
+
+import config
+from tools.event_log import emit
 
 _ENV_REF_RE = re.compile(r"\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?")
 
@@ -39,7 +40,12 @@ def format_tool_result(result: Any) -> str:
     if not parts:
         try:
             parts.append(json.dumps(result.model_dump(mode="json"), ensure_ascii=False, default=str))
-        except Exception:
+        except AttributeError:
+            # Plain MCP results without a Pydantic model_dump fall back to repr.
+            parts.append(str(result))
+        except (TypeError, ValueError) as exc:
+            # Surface serialization failures instead of silently masking them.
+            emit("mcp_result_serialize_failed", error=str(exc))
             parts.append(str(result))
     text = "\n".join(parts).strip()
     limit = max(1024, config.MCP_TOOL_RESULT_MAX_CHARS)
