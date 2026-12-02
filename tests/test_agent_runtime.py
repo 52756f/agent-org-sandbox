@@ -393,6 +393,7 @@ def test_finish_requires_report():
         project_path="/tmp/project",
         project_files=[],
         project_context={},
+        require_plan_approval=False,
     )
     result = _execute_action(
         state,
@@ -401,6 +402,33 @@ def test_finish_requires_report():
         mock=True,
     )
     assert "report" in result["error"]
+
+
+def test_real_run_blocks_everything_but_plan_before_human_approval(tmp_path):
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "app.py").write_text("x = 1\n")
+    state = AgentState(
+        user_prompt="fix the bug",
+        task_type="audit",
+        project_path=str(project),
+        project_files=["app.py"],
+        project_context={"app.py": "x = 1\n"},
+        require_plan_approval=True,
+    )
+
+    for action in (
+        {"thought": "research too early", "action": "delegate_research", "args": {"task": "x"}},
+        {"thought": "mcp too early", "action": "call_mcp_tool", "args": {}},
+        {"thought": "finish too early", "action": "finish", "args": {"report": "x", "outcome": "partial"}},
+    ):
+        result = runtime._execute_action(state, action, AutoApproveHitl(), mock=False)
+        assert result["error"] == "first_action_must_be_submit_plan"
+
+    result = runtime._execute_action(state, _plan_action(), AutoApproveHitl(), mock=False)
+
+    assert result["plan_approved"] is True
+    assert state.plan_approved is True
 
 
 def test_context_for_loads_newly_requested_files(tmp_path):
@@ -873,6 +901,34 @@ def test_call_mcp_tool_is_policy_checked_and_recorded(monkeypatch, tmp_path):
     assert final.history[0]["result"]["server"] == "pg"
     assert final.history[0]["result"]["tool"] == "execute_sql"
     assert final.mcp_tool_results[0]["result"] == "readonly result"
+
+
+def test_decision_prompt_lists_allowed_mcp_servers_and_tools(tmp_path):
+    state = AgentState(
+        user_prompt="query postgres",
+        task_type="audit",
+        project_path=str(tmp_path),
+        project_files=[],
+        project_context={},
+        mcp_config={
+            "servers": {
+                "postgres": {
+                    "command": "/root/postgres-mcp-server/.venv/bin/python",
+                    "args": ["/root/postgres-mcp-server/server.py"],
+                }
+            },
+            "policy": {
+                "orchestrator": {
+                    "postgres": ["list_tables", "run_readonly_query"],
+                }
+            },
+        },
+    )
+
+    prompt = runtime._decision_prompt(state, Budget())
+
+    assert "MCP-SERVER (ORCHESTRATOR):" in prompt
+    assert "- postgres: list_tables, run_readonly_query" in prompt
 
 
 def test_call_mcp_tool_denies_tool_not_in_policy(tmp_path):

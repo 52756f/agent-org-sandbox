@@ -29,7 +29,6 @@ sys.path.insert(0, str(REPO_ROOT))
 import config  # noqa: E402
 from tools.agent_runtime import (  # noqa: E402
     AgentState,
-    AutoApproveHitl,
     Budget as AgentBudget,
     HitlDecision,
     run_autonomous,
@@ -447,13 +446,19 @@ def _edit_agent_plan(plan: dict) -> dict:
 class CliHitl:
     """Interactive HITL callbacks for the autonomous runtime."""
 
-    def __init__(self, project_path: Path, auto_approve: bool = False):
+    def __init__(
+        self,
+        project_path: Path,
+        auto_approve_plan: bool = False,
+        auto_approve_writes: bool = False,
+    ):
         self.project_path = project_path
-        self.auto_approve = auto_approve
+        self.auto_approve_plan = auto_approve_plan
+        self.auto_approve_writes = auto_approve_writes
 
     def plan(self, plan: dict, state) -> HitlDecision:
         _print_plan(plan)
-        if self.auto_approve:
+        if self.auto_approve_plan:
             return HitlDecision(approved=True)
         while True:
             try:
@@ -474,6 +479,8 @@ class CliHitl:
                 return HitlDecision(False, feedback or "Plan abgelehnt.")
 
     def write(self, changes: list[dict], state) -> HitlDecision:
+        if self.auto_approve_writes:
+            return HitlDecision(approved=True)
         selected = _approve_write(changes, self.project_path)
         if selected is None:
             try:
@@ -508,7 +515,11 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Menschliches Feedback beim Resume in den Orchestrator-Zustand geben",
     )
     parser.add_argument("--mock", action="store_true", help="Keine API-Calls")
-    parser.add_argument("--yes", action="store_true", help="HITL-Checkpoints automatisch freigeben")
+    parser.add_argument(
+        "--yes",
+        action="store_true",
+        help="Writes automatisch freigeben; die Planfreigabe bleibt menschlich",
+    )
     parser.add_argument(
         "--diagnose-first",
         action="store_true",
@@ -563,7 +574,11 @@ def _run_autonomous_cli(
         max_identical_actions=config.AUTONOMOUS_MAX_IDENTICAL_ACTIONS,
         max_plan_rejections=config.AUTONOMOUS_MAX_PLAN_REJECTIONS,
     )
-    hitl = AutoApproveHitl() if args.yes else CliHitl(project_path)
+    hitl = CliHitl(
+        project_path,
+        auto_approve_plan=args.mock and args.yes,
+        auto_approve_writes=args.yes,
+    )
 
     def observer(entry: dict, state) -> None:
         action = entry.get("action")
@@ -584,7 +599,7 @@ def _run_autonomous_cli(
             if args.debug:
                 print("    DEBUG coding_result=" + json.dumps(result, ensure_ascii=False, default=str)[:8000])
         elif action == "submit_plan":
-            if args.yes:
+            if args.mock and args.yes:
                 _print_plan(entry.get("args", {}).get("plan") or {})
             print(f"    Plan: {'APPROVED' if result.get('plan_approved') else 'REJECTED'}")
         elif action == "discard_patch":

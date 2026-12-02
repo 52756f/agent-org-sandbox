@@ -93,6 +93,7 @@ class AgentState:
     project_files: list[str]
     project_context: dict[str, str]
     repo_files: list[str] = field(default_factory=list)
+    require_plan_approval: bool = True
     mcp_config: dict | None = None
     mcp_tool_results: list[dict] = field(default_factory=list)
     plan: dict | None = None
@@ -126,6 +127,7 @@ class AgentState:
             "project_path": self.project_path,
             "project_files": self.project_files,
             "repo_files": self.repo_files,
+            "require_plan_approval": self.require_plan_approval,
             "mcp": redacted_mcp_config(self.mcp_config),
             "mcp_tool_results": self.mcp_tool_results[-10:],
             "plan": self.plan,
@@ -165,6 +167,7 @@ class AgentState:
             project_files=list(data.get("project_files") or []),
             project_context=project_context,
             repo_files=list(data.get("repo_files") or data.get("project_files") or []),
+            require_plan_approval=bool(data.get("require_plan_approval", True)),
         )
         state.plan = data.get("plan")
         state.mcp_tool_results = list(data.get("mcp_tool_results") or [])
@@ -335,6 +338,18 @@ def _mcp_digest(state: AgentState) -> str:
     return _clip("\n".join(lines), 12000)
 
 
+def _mcp_capabilities(state: AgentState) -> str:
+    if not state.mcp_config:
+        return "(keine MCP-Server konfiguriert)"
+    allowed_servers = (state.mcp_config.get("policy") or {}).get("orchestrator") or {}
+    lines = []
+    for server in sorted(allowed_servers):
+        tools = allowed_servers[server]
+        tool_list = "*" if tools == "*" else ", ".join(tools)
+        lines.append(f"- {server}: {tool_list}")
+    return "\n".join(lines) or "(keine MCP-Server fuer den Orchestrator freigegeben)"
+
+
 def _pending_patches(state: AgentState) -> list[int]:
     return [
         index
@@ -400,6 +415,9 @@ LETZTES HUMAN-FEEDBACK: {state.last_write_feedback or state.plan_feedback or "(k
 RESEARCH:
 {_research_digest(state)}
 
+MCP-SERVER (ORCHESTRATOR):
+{_mcp_capabilities(state)}
+
 MCP-TOOL-ERGEBNISSE:
 {_mcp_digest(state)}
 
@@ -424,6 +442,10 @@ WERKZEUGE (genau eines waehlen):
 - abort: args={{"reason": str}}. Abbruch.
 
 REGELN:
+- Wenn require_plan_approval=true und PLAN-STATUS NICHT APPROVED ist, MUSS die
+  allererste Aktion submit_plan sein. Vor menschlicher Freigabe sind MCP,
+  Research, Coding, search_files und finish verboten; nur submit_plan und abort
+  sind zulaessig. Nach Ablehnung muss submit_plan ueberarbeitet werden.
 - Bei vielen REPO-DATEIEN lieber zuerst search_files nutzen, statt Dateien fuer
   delegate_research/delegate_coding zu erraten — kostet kein Budget.
 - Vor delegate_coding muss submit_plan vom Menschen freigegeben sein.
@@ -548,6 +570,19 @@ def _execute_action(state: AgentState, decision: dict, hitl, *, mock: bool) -> d
         return {"error": f"unknown action {action!r}", "allowed": sorted(ALLOWED_ACTIONS)}
     if not isinstance(args, dict):
         return {"error": "args must be an object"}
+    if (
+        state.require_plan_approval
+        and not state.plan_approved
+        and action not in ("submit_plan", "abort")
+    ):
+        return {
+            "error": (
+                "first_action_must_be_submit_plan"
+                if not state.history
+                else "plan_approval_required"
+            ),
+            "hint": "submit a plan and wait for explicit human approval before continuing",
+        }
 
     if action == "delegate_research":
         task = args.get("task")
@@ -856,10 +891,14 @@ def run_autonomous(
     observer: Callable[[dict, AgentState], None] | None = None,
     initial_state: AgentState | None = None,
     mcp_config: dict | None = None,
+    require_plan_approval: bool | None = None,
 ) -> AgentState:
+    if require_plan_approval is None:
+        require_plan_approval = not mock
     if initial_state is not None:
         state = initial_state
         state.status = "running"
+        state.require_plan_approval = require_plan_approval
         if repo_files:
             state.repo_files = list(repo_files)
         if mcp_config is not None:
@@ -872,6 +911,7 @@ def run_autonomous(
             project_files=project_files,
             project_context=project_context,
             repo_files=list(repo_files or project_files),
+            require_plan_approval=require_plan_approval,
             mcp_config=mcp_config,
         )
     budget = budget or Budget()
