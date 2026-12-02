@@ -92,6 +92,7 @@ class AgentState:
     project_path: str
     project_files: list[str]
     project_context: dict[str, str]
+    project_dossier: dict[str, str] = field(default_factory=dict)
     repo_files: list[str] = field(default_factory=list)
     require_plan_approval: bool = True
     mcp_config: dict | None = None
@@ -315,6 +316,26 @@ def _install_approved_plan(state: AgentState, plan: dict) -> None:
     state.inventory = plan.get("inventory")
 
 
+def approve_existing_plan(state: AgentState) -> tuple[bool, str]:
+    """Approve a validated plan already persisted at a HITL checkpoint."""
+    if not isinstance(state.plan, dict):
+        return False, "no plan available to approve"
+    ok, message = validate_agent_plan(state.plan)
+    if not ok:
+        return False, message
+    if state.require_plan_approval:
+        ok, message = _mandatory_plan_shape(state.plan)
+        if not ok:
+            return False, message
+    ok, message = validate_plan_gates(
+        state.plan, state.task_type, state.project_path
+    )
+    if not ok:
+        return False, message
+    _install_approved_plan(state, state.plan)
+    return True, "plan approved"
+
+
 def validate_plan_gates(
     plan: dict, task_type: str, project_path: str
 ) -> tuple[bool, str]:
@@ -419,6 +440,23 @@ def _mcp_capabilities(state: AgentState) -> str:
     return "\n".join(lines) or "(keine MCP-Server fuer den Orchestrator freigegeben)"
 
 
+def _dossier_digest(state: AgentState, limit: int = 30000) -> str:
+    if not state.project_dossier:
+        return "(kein Projekt-Dossier geladen)"
+    blocks: list[str] = []
+    total = 0
+    for path in sorted(state.project_dossier):
+        content = state.project_dossier[path]
+        chunk = f"=== {path} ===\n{content}\n=== END {path} ==="
+        remaining = limit - total
+        if remaining <= 0:
+            blocks.append("... Dossier gekuerzt")
+            break
+        blocks.append(chunk[:remaining])
+        total += len(blocks[-1])
+    return _clip("\n\n".join(blocks), limit)
+
+
 def _pending_patches(state: AgentState) -> list[int]:
     return [
         index
@@ -473,6 +511,9 @@ TASK_TYPE: {state.task_type}
 PROJEKT-ROOT: {state.project_path}
 PROJEKTDATEIEN ({len(state.project_files)}): {", ".join(state.project_files[:200])}
 REPO-DATEIEN ({len(state.repo_files or state.project_files)}): {", ".join((state.repo_files or state.project_files)[:300])}
+
+PROJEKT-DOSSIER:
+{_dossier_digest(state)}
 
 PLAN-STATUS: {"APPROVED" if state.plan_approved else "NICHT APPROVED"}
 PLAN: {_json(state.plan, 4000) if state.plan else "(noch keiner)"}
@@ -985,6 +1026,7 @@ def run_autonomous(
     initial_state: AgentState | None = None,
     mcp_config: dict | None = None,
     require_plan_approval: bool | None = None,
+    project_dossier: dict[str, str] | None = None,
 ) -> AgentState:
     if require_plan_approval is None:
         require_plan_approval = not mock
@@ -992,6 +1034,8 @@ def run_autonomous(
         state = initial_state
         state.status = "running"
         state.require_plan_approval = require_plan_approval
+        if project_dossier:
+            state.project_dossier = dict(project_dossier)
         if repo_files:
             state.repo_files = list(repo_files)
         if mcp_config is not None:
@@ -1003,6 +1047,7 @@ def run_autonomous(
             project_path=project_path,
             project_files=project_files,
             project_context=project_context,
+            project_dossier=dict(project_dossier or {}),
             repo_files=list(repo_files or project_files),
             require_plan_approval=require_plan_approval,
             mcp_config=mcp_config,

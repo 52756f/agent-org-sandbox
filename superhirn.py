@@ -32,6 +32,7 @@ from tools.agent_runtime import (  # noqa: E402
     AgentState,
     Budget as AgentBudget,
     HitlDecision,
+    approve_existing_plan,
     run_autonomous,
     validate_agent_plan,
 )
@@ -167,6 +168,9 @@ SECRET_FILE_PREFIXES = ("credentials.", "id_ed25519", "id_rsa", "secrets.")
 SECRET_FILE_SUFFIXES = {".jks", ".key", ".keystore", ".p12", ".pem", ".pfx"}
 MAX_DISCOVERED_FILES = 200
 MAX_DISCOVERED_FILE_BYTES = 200_000
+MAX_DOSSIER_FILES = 160
+MAX_DOSSIER_TOTAL_CHARS = 250_000
+MAX_DOSSIER_FILE_CHARS = 60_000
 MAX_DIFF_LINES_PER_FILE = 80
 
 
@@ -272,6 +276,78 @@ def _discover_files(project_path: Path) -> list[str]:
     if files:
         return files
     return _discover_git_files(project_path)
+
+
+def _load_project_registry() -> list[dict]:
+    try:
+        data = json.loads(Path.home().joinpath("projects.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    projects = data.get("projects")
+    return projects if isinstance(projects, list) else []
+
+
+def _registry_project(project_path: Path) -> dict | None:
+    resolved = project_path.resolve()
+    for project in _load_project_registry():
+        if not isinstance(project, dict) or not project.get("path"):
+            continue
+        if Path(project["path"]).expanduser().resolve() == resolved:
+            return project
+    return None
+
+
+def _resolve_project(selector: str) -> tuple[Path, str | None]:
+    normalized = selector.strip().lower()
+    for project in _load_project_registry():
+        if not isinstance(project, dict):
+            continue
+        if str(project.get("id")) == selector or str(project.get("name", "")).strip().lower() == normalized:
+            path = Path(project["path"]).expanduser().resolve()
+            context_file = project.get("context_file")
+            return path, str(context_file) if context_file else None
+    raise ValueError(f"Projekt nicht in ~/projects.json gefunden: {selector}")
+
+
+def _dossier_paths(project_path: Path, context_file: str | None) -> list[str]:
+    """Context file first, then every .md in the project, deterministic."""
+    paths: list[str] = []
+    if context_file:
+        context_path = Path(context_file).expanduser()
+        try:
+            relative = context_path.resolve().relative_to(project_path)
+            paths.append(relative.as_posix())
+        except (OSError, ValueError):
+            pass
+    for root, dirs, names in os.walk(project_path):
+        dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS)
+        for name in sorted(names):
+            if not name.endswith(".md"):
+                continue
+            path = Path(root) / name
+            if path.is_symlink():
+                continue
+            try:
+                relative = path.relative_to(project_path).as_posix()
+            except ValueError:
+                continue
+            if relative not in paths:
+                paths.append(relative)
+            if len(paths) >= MAX_DOSSIER_FILES:
+                return paths
+    return paths
+
+
+def _build_project_dossier(
+    project_path: Path, context_file: str | None
+) -> dict[str, str]:
+    paths = _dossier_paths(project_path, context_file)
+    return load_project_context(
+        str(project_path),
+        paths,
+        max_total_chars=MAX_DOSSIER_TOTAL_CHARS,
+        max_file_chars=MAX_DOSSIER_FILE_CHARS,
+    )
 
 
 def _print_plan(plan: dict) -> None:
@@ -509,6 +585,16 @@ def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("prompt", nargs="*", help="Auftrag (Audit oder neues Projekt)")
     parser.add_argument("--path", default=".", help="Projekt-Root (Default: cwd)")
+    parser.add_argument(
+        "--project",
+        default=None,
+        help="Projekt-ID oder -Name aus ~/projects.json; ueberschreibt --path",
+    )
+    parser.add_argument(
+        "--context-file",
+        default=None,
+        help="Zusaetzliche Projekt-Kontextdatei, die ins Dossier geladen wird",
+    )
     parser.add_argument("--task", choices=["audit", "new_project"], default=None)
     parser.add_argument(
         "--mode",
@@ -533,6 +619,11 @@ def _build_parser() -> argparse.ArgumentParser:
         "--yes",
         action="store_true",
         help="Writes automatisch freigeben; die Planfreigabe bleibt menschlich",
+    )
+    parser.add_argument(
+        "--approve-plan",
+        action="store_true",
+        help="Beim Resume den gespeicherten Plan als menschlich freigegeben markieren",
     )
     parser.add_argument(
         "--diagnose-first",
@@ -574,8 +665,22 @@ def _run_autonomous_cli(
     models: dict[str, str],
     resume_state: AgentState | None = None,
     mcp_config: dict | None = None,
+    context_file: str | None = None,
 ) -> int:
     repo_files = _discover_files(project_path)
+    if not project_files and not args.mock:
+        print("Fehler: keine Projektdateien gefunden — Abbruch.", file=sys.stderr)
+        return 2
+    if context_file is None:
+        project = _registry_project(project_path)
+        context_file = project.get("context_file") if project else None
+    project_dossier = _build_project_dossier(project_path, context_file)
+    if not project_dossier and not args.mock:
+        print(
+            "Fehler: keine .md-Dateien oder kein Kontext-Dossier gefunden — Abbruch.",
+            file=sys.stderr,
+        )
+        return 2
     budget = AgentBudget(
         max_iterations=args.max_iterations or config.AUTONOMOUS_MAX_ITERATIONS,
         max_agent_calls=args.max_agent_calls or config.AUTONOMOUS_MAX_AGENT_CALLS,
@@ -651,6 +756,7 @@ def _run_autonomous_cli(
         observer=observer,
         initial_state=resume_state,
         mcp_config=mcp_config,
+        project_dossier=project_dossier,
     )
 
     print("\n" + "=" * 72)
@@ -725,6 +831,11 @@ def _resume_autonomous(args) -> int:
             state.last_write_feedback = args.feedback
         else:
             state.plan_feedback = args.feedback
+    if args.approve_plan:
+        ok, message = approve_existing_plan(state)
+        if not ok:
+            print(f"Planfreigabe ungueltig: {message}", file=sys.stderr)
+            return 2
     return _run_autonomous_cli(
         args,
         user_prompt,
@@ -734,6 +845,7 @@ def _resume_autonomous(args) -> int:
         project_context,
         models,
         resume_state=state,
+        context_file=args.context_file,
     )
 
 
@@ -762,7 +874,19 @@ def main(argv: list[str] | None = None) -> int:
         print("Fehler: kein Auftrag angegeben.", file=sys.stderr)
         return 2
 
-    project_path = Path(args.path).expanduser().resolve()
+    context_file = args.context_file
+    if args.project:
+        try:
+            project_path, registry_context = _resolve_project(args.project)
+            context_file = context_file or registry_context
+        except ValueError as e:
+            print(f"Fehler: {e}", file=sys.stderr)
+            return 2
+    else:
+        project_path = Path(args.path).expanduser().resolve()
+        if context_file is None:
+            project = _registry_project(project_path)
+            context_file = project.get("context_file") if project else None
     if not project_path.is_dir():
         print(f"Fehler: Projektpfad nicht gefunden: {project_path}", file=sys.stderr)
         return 2
@@ -785,7 +909,21 @@ def main(argv: list[str] | None = None) -> int:
     task_type = args.task or _detect_task(user_prompt)
     project_files = args.files if args.files is not None else _discover_files(project_path)
     if not project_files:
-        print("Hinweis: keine Projektdateien gefunden — Worker arbeiten ohne Dateikontext.")
+        if args.mock:
+            print("Hinweis: keine Projektdateien gefunden — Mock laeuft ohne Dateikontext.")
+        else:
+            print("Fehler: keine Projektdateien gefunden — Abbruch.", file=sys.stderr)
+            return 2
+    project_dossier = _build_project_dossier(project_path, context_file)
+    if not project_dossier:
+        if args.mock:
+            print("Hinweis: keine .md-Dateien gefunden — Mock laeuft ohne Dossier.")
+        else:
+            print(
+                "Fehler: keine .md-Dateien oder kein Kontext-Dossier gefunden — Abbruch.",
+                file=sys.stderr,
+            )
+            return 2
 
     models = {
         "orchestrator": config.DEEPSEEK_ORCHESTRATOR_MODEL,
@@ -815,6 +953,7 @@ def main(argv: list[str] | None = None) -> int:
             project_context,
             models,
             mcp_config=mcp_config,
+            context_file=context_file,
         )
 
     diagnosis = None

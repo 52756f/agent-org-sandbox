@@ -1026,6 +1026,7 @@ def test_decision_prompt_lists_allowed_mcp_servers_and_tools(tmp_path):
         project_path=str(tmp_path),
         project_files=[],
         project_context={},
+        project_dossier={"AGENTS.md": "flow_drift liegt in KnifeGate.pm"},
         mcp_config={
             "servers": {
                 "postgres": {
@@ -1046,6 +1047,7 @@ def test_decision_prompt_lists_allowed_mcp_servers_and_tools(tmp_path):
     assert "MCP-SERVER (ORCHESTRATOR):" in prompt
     assert "- postgres: list_tables, run_readonly_query" in prompt
     assert "Gesamtplan ist verbindlich" in prompt
+    assert "flow_drift liegt in KnifeGate.pm" in prompt
 
 
 def test_call_mcp_tool_denies_tool_not_in_policy(tmp_path):

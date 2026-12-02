@@ -1,7 +1,13 @@
 import pytest
 
 import superhirn
-from superhirn import _discover_files, _print_changes, main
+from superhirn import (
+    _build_project_dossier,
+    _discover_files,
+    _print_changes,
+    _resolve_project,
+    main,
+)
 
 
 def test_discover_files_uses_filesystem_without_git(tmp_path, monkeypatch):
@@ -63,6 +69,49 @@ def test_discover_files_uses_git_only_as_empty_tree_fallback(tmp_path, monkeypat
     )
 
     assert _discover_files(project) == ["tracked.py"]
+
+
+def test_resolve_project_uses_registry_selector(tmp_path, monkeypatch):
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "AGENTS.md").write_text("context")
+    monkeypatch.setattr(
+        superhirn,
+        "_load_project_registry",
+        lambda: [
+            {
+                "id": "1",
+                "name": "Demo",
+                "path": str(project),
+                "context_file": str(project / "AGENTS.md"),
+            }
+        ],
+    )
+
+    path, context_file = _resolve_project("1")
+
+    assert path == project
+    assert context_file == str(project / "AGENTS.md")
+
+
+def test_build_project_dossier_loads_context_and_all_md(tmp_path, monkeypatch):
+    project = tmp_path / "project"
+    (project / "docs").mkdir(parents=True)
+    context = project / "AGENTS.md"
+    context.write_text("# AGENTS")
+    (project / "README.md").write_text("# README")
+    (project / "docs" / "ARCH.md").write_text("# ARCH")
+    monkeypatch.setattr(
+        superhirn,
+        "_registry_project",
+        lambda _path: {"context_file": str(context)},
+    )
+
+    dossier = _build_project_dossier(project, str(context))
+
+    assert "AGENTS.md" in dossier
+    assert "README.md" in dossier
+    assert "docs/ARCH.md" in dossier
 
 
 def test_mock_cli_runs_full_flow_without_api_keys(tmp_path, capsys):
