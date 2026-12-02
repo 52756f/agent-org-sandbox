@@ -52,7 +52,7 @@ Steht ein `export` *nach* diesem Block, wird er von jedem nicht-interaktiven She
     export SUPERHIRN_ROOT="/pfad/zu/agent-org-sandbox"
     export SUPERHIRN_RESEARCHER_PROVIDER="huggingface"
     export HUGGINGFACE_MODEL="zai-org/GLM-5.3:featherless-ai"
-    # Der Provider-Suffix ":together" pinnt den Inference-Provider.
+    # Der Provider-Suffix ":featherless-ai" pinnt den Inference-Provider.
     # export HUGGINGFACE_MODEL_AUDIT="zai-org/GLM-5.3:featherless-ai"
     # export HUGGINGFACE_MODEL_NEW_PROJECT="zai-org/GLM-5.3:featherless-ai"
     # export HUGGINGFACE_MODEL_FALLBACK="zai-org/GLM-5.3:featherless-ai"
