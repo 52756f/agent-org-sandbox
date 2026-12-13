@@ -33,3 +33,15 @@ def normalize_huggingface_usage(raw: dict) -> dict:
     details = raw.get("completion_tokens_details") or {}
     normalized["reasoning_tokens"] = details.get("reasoning_tokens", 0)
     return normalized
+
+
+def normalize_claude_console_usage(raw: dict) -> dict:
+    """The claude_console orchestrator provider gets its answer from a human/
+    agent writing a response file, not an API — there are no token counts to
+    report. Cost tracking is a deliberate placeholder here, not a real figure."""
+    return {
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "total_tokens": 0,
+        "cost_tracking": "unavailable",
+    }
