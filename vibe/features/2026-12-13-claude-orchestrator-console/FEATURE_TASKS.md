@@ -325,7 +325,7 @@ FEATURE_SPEC.md §9 direkt.
 
 ---
 ### T-009 · howto/CLAUDE_CONSOLE.md + vibe/CODEBASE.md-Update
-- **Status**: `[ ]`
+- **Status**: `[x]`
 - **Size**: S
 - **Spec ref**: FEATURE_PLAN.md#10-codebasemd-sections-to-update
 - **Dependencies**: T-008
@@ -354,7 +354,12 @@ einen Lauf durchführen.
 (ARCHITECTURE.md „Always: vor jeder Code-Ausführung CODEBASE.md lesen").
 
 **Decisions**:
-- None yet.
+- **Zusätzlicher Fix, nicht ursprünglich geplant**: `howto/README.md` §4 sagte
+  bisher kategorisch "Claude Code darf nichts selbst planen oder reviewen" —
+  das widerspricht jetzt dem `claude_console`-Pfad. Einen Satz ergänzt, der
+  das als Default-Fall-Aussage einschränkt und auf `CLAUDE_CONSOLE.md`
+  verweist. Kleine, klar begründete Ergänzung außerhalb des ursprünglich in
+  FEATURE_PLAN.md §1 gelisteten Dateiumfangs.
 ---
 
 ### T-010 · .claude/skills/superhirn/SKILL.md — Claude-Console-Abschnitt

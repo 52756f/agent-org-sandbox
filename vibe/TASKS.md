@@ -8,7 +8,7 @@ Python-CLI-Code-Orchestrator mit drei externen Modellrollen, HITL, MCP-Bridge,
 Budgets und Session-Logging.
 
 ## Active work
-🔄 Claude als Orchestrator-Provider (interaktiv, ohne API-Key) (8/10)
+🔄 Claude als Orchestrator-Provider (interaktiv, ohne API-Key) (9/10)
    Estimated: approx. 15-22 hours (S: 7, M: 3)
    [x] T-001 · config.py Provider-Switch — Umgebungsvariable für den Wechsel DeepSeek/Claude-Console
    [x] T-002 · tools/usage.py Normalizer — Platzhalter-Kostenfelder für den Claude-Console-Pfad
@@ -18,7 +18,7 @@ Budgets und Session-Logging.
    [x] T-006 · Tests für den Datei-Handoff (Timeout, kaputtes JSON, Erfolgsfall)
    [x] T-007 · Tests für die Weiche (DeepSeek/Claude-Console/unbekannt)
    [x] T-008 · Regressionscheck — volle Testsuite + Linter müssen weiter sauber sein
-   [ ] T-009 · Anleitung howto/CLAUDE_CONSOLE.md + CODEBASE.md aktualisieren
+   [x] T-009 · Anleitung howto/CLAUDE_CONSOLE.md + CODEBASE.md aktualisieren
    [ ] T-010 · superhirn-Skill um den Claude-Console-Modus ergänzen
    → Full specs: vibe/features/2026-12-13-claude-orchestrator-console/FEATURE_TASKS.md (agent use)
 
@@ -29,13 +29,15 @@ Budgets und Session-Logging.
 (not applicable — project pre-dates vibe-* framework)
 
 ## What just happened
-✅ T-008 · Regressionscheck — fertig
-   215/215 Tests grün, Ruff sauber auf allen 8 Dateien dieses Features,
-   repo-weiter Ruff-Lauf unverändert bei den 13 vorbestehenden Befunden,
-   git diff zeigt exakt die erwarteten Dateien.
+✅ T-009 · Doku — fertig
+   howto/CLAUDE_CONSOLE.md angelegt, vibe/CODEBASE.md §4/§8/§9 + Changelog
+   aktualisiert. Dabei noch eine veraltete Aussage in howto/README.md §4
+   gefixt ("Claude darf nie planen/reviewen" — gilt jetzt nur für den
+   Default-Fall). 215 Tests weiter grün.
 
 ## What's next
-⬜ T-009 · howto/CLAUDE_CONSOLE.md + vibe/CODEBASE.md-Update
+⬜ T-010 · .claude/skills/superhirn/SKILL.md — Claude-Console-Abschnitt ergänzen
+   Letzter Task dieses Features.
 Say "next" to begin.
 
 ## Phase 1 gate
