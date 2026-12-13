@@ -1,6 +1,7 @@
 """Autonomous, iterative multi-agent runtime for Superhirn.
 
-DeepSeek v4 Pro is the only top-level decision maker. Each turn it sees the run
+DeepSeek v4 Pro is the top-level decision maker by default (second provider:
+claude_console, see config.ORCHESTRATOR_PROVIDER). Each turn it sees the run
 state plus a small tool palette and chooses exactly one action: research,
 coding, submit a plan for approval, submit patches for write approval, finish,
 or abort.
@@ -18,7 +19,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 
 import config
-from tools.call_deepseek import call_deepseek_json
+from tools.call_orchestrator import call_orchestrator_json
 from tools.context import load_project_context, search_project_files
 from tools.cost_tracker import accumulate
 from tools.event_log import emit
@@ -275,13 +276,13 @@ class DeepSeekDecisionMaker:
         self.mock = mock
 
     def __call__(self, state: AgentState, budget: Budget) -> dict:
-        return call_deepseek_json(
-            model=config.DEEPSEEK_ORCHESTRATOR_MODEL,
+        return call_orchestrator_json(
             system_prompt=(
                 "Du bist der autonome Top-Level-Orchestrator von Superhirn. "
                 "Du planst, bewertest und delegierst. Du antwortest nur mit JSON."
             ),
             prompt=_decision_prompt(state, budget),
+            role="decide",
         )
 
 
@@ -351,7 +352,7 @@ def _add_decision_usage(state: AgentState, decision: dict) -> None:
     if usage is not None:
         state.usage_records.append(
             {
-                "provider": "deepseek",
+                "provider": config.orchestrator_provider(),
                 "model": model or config.DEEPSEEK_ORCHESTRATOR_MODEL,
                 "usage": usage,
             }
