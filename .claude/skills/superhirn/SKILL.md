@@ -66,3 +66,31 @@ fehlt, vom Skill-Verzeichnis aus aufwaerts suchen.
 - Keine API-Key-Werte in Chat, Logs oder Commit-Messages ausgeben.
 - Wenn `superhirn.py` mit einem Fehler abbricht: Ausgabe melden und stoppen —
   nicht ersatzweise selbst auditieren oder implementieren.
+
+## Claude-Console-Modus
+
+Nur aktiv, wenn `SUPERHIRN_ORCHESTRATOR_PROVIDER=claude_console` gesetzt ist.
+"Ablauf" und "Guardrails" oben gelten unveraendert fuer den `deepseek`-Default
+— in diesem Modus uebernimmt der Claude-Code-Agent zusaetzlich die
+Orchestrator-Rolle fuer einzelne Antworten, per Datei-Handoff statt API-Call.
+Details und Troubleshooting: `howto/CLAUDE_CONSOLE.md`.
+
+1. Waehrend das CLI laeuft (z.B. im Hintergrund via Bash `run_in_background`),
+   auf eine neue Datei `sessions/claude_console/<role>-<timestamp>.request.json`
+   achten.
+2. Inhalt lesen (`system_prompt`, `prompt`, `role`). Je nach `role`:
+   - `plan` — den Auftrag in Researcher-Schritt(e) (`agent: "gemini"`) und/oder
+     Coder-Schritt(e) (`agent: "deepseek"`) einteilen, Plan nach dem im
+     `prompt` mitgelieferten JSON-Schema zusammenstellen.
+   - `review` — den mitgelieferten Worker-Output gegen die Rubrik
+     (Spec/Quality/Consistency) pruefen, Verdikt zurueckgeben.
+   - `report` — Plan, Research, Code-Metadaten und Reviews zu einem knappen
+     Markdown-Report zusammenfassen.
+3. Antwort als `{"content": "<JSON-Text exakt nach Schema>"}` in die
+   gleichnamige `...response.json` im selben Ordner schreiben.
+4. Das ist pro Runde **eine** Orchestrator-Antwort — der Mensch sieht Plan
+   (Checkpoint 1) und Diff (Checkpoint 2) weiterhin ausschliesslich ueber das
+   CLI, nicht ueber diesen Skill-Schritt.
+5. Die Guardrails oben gelten unveraendert auch hier: keine Projektdateien
+   selbst editieren, kein Schreibpfad ausser dem CLI nach Checkpoint 2, keine
+   API-Key-Werte ausgeben.
