@@ -75,7 +75,74 @@ python3 superhirn-log.py --event-log /root/tmp/superhirn-events.jsonl --follow
 
 ## Active feature
 
-<!-- ACTIVE FEATURE: none -->
+<!-- ACTIVE FEATURE: Claude als Orchestrator-Provider (interaktiv, ohne API-Key) -->
+> Folder: vibe/features/2026-12-13-claude-orchestrator-console/ | Added: 2026-12-13
+
+---
+### Active Feature: Claude als Orchestrator-Provider (interaktiv, ohne API-Key)
+> Folder: vibe/features/2026-12-13-claude-orchestrator-console/ | Added: 2026-12-13
+
+**Feature summary**: Zweiter Orchestrator-Provider `claude_console` — Plan/
+Review/Report-Prompts gehen als Datei-Handoff an den Claude-Code-Agenten in
+derselben Konsole statt an eine API; kein `ANTHROPIC_API_KEY`. Default bleibt
+`deepseek`.
+
+**Files in scope**: `config.py` · `tools/usage.py` ·
+`tools/call_claude_console.py` (neu) · `tools/call_orchestrator.py` (neu) ·
+`tools/orchestrator.py` · `tests/test_call_claude_console.py` (neu) ·
+`tests/test_call_orchestrator.py` (neu) · `howto/CLAUDE_CONSOLE.md` (neu) ·
+`.claude/skills/superhirn/SKILL.md` (nur Ergänzung, bestehende Guardrails
+bleiben)
+
+**Files out of scope**: `tools/call_deepseek.py`, `tools/call_gemini.py`,
+`tools/call_huggingface.py`, `tools/call_researcher.py`, `tools/plan_gates.py`,
+`tools/plan_contract.py`, `tools/apply_changes.py`, `tools/mcp_*.py`,
+`tools/pipeline.py`, `tools/agent_runtime.py`
+
+**Design system**: entfällt — kein UI.
+
+**Conventions** (aus vibe/CODEBASE.md §10 + vibe/ARCHITECTURE.md):
+- Provider-Switch nach dem Vorbild `RESEARCHER_PROVIDER`/`call_researcher.py`.
+- Externe Abhängigkeiten sind mockbar, Tests berühren nie echtes Netz/echtes
+  Warten.
+- Nicht erreichbare/fehlende externe Antworten werden als Event gemeldet,
+  nie still übersprungen.
+
+**Scope changes**: Wenn der Nutzer "change:" sagt — sofort stoppen und
+vibe-change-spec ausführen.
+
+**Boundaries:**
+Always: ARCHITECTURE.md-Patterns folgen · bestehende Tests nach jeder
+        Änderung laufen lassen · Default-Provider `deepseek` bleibt
+        unverändert · vibe/CODEBASE.md bei neuen Dateien aktualisieren ·
+        vibe/TASKS.md nach jedem Task in Klartext aktualisieren
+
+Ask first: Änderungen an `tools/plan_gates.py`/`tools/apply_changes.py` ·
+           jede Lockerung der HITL-Freigabe im Code (nicht nur im
+           Konsolen-Workflow) · neue Abhängigkeiten
+
+Never: Verhalten von Coder-/Researcher-Pfad ändern · Plan-/Write-Freigabe
+       (Checkpoint 1/2) entfernen oder umgehen · `ANTHROPIC_API_KEY` oder
+       einen echten Netzwerk-Call für den `claude_console`-Pfad einführen
+
+**Session startup:**
+1. CLAUDE.md lesen · 2. vibe/CODEBASE.md · 3. vibe/ARCHITECTURE.md ·
+4. vibe/SPEC_INDEX.md · 5. vibe/TASKS.md · 6. FEATURE_TASKS.md dieses Ordners
+7. Vor jedem Task bestätigen, bevor Code geschrieben wird.
+
+**Between tasks:** "next" löst exakt diese Sequenz aus:
+1. `.venv/bin/python3 -m pytest -q`
+2. `~/.local/bin/ruff check .`
+3. Code-Änderungen committen:
+   `git commit -m "feat(claude-orchestrator-console): [TASK-ID] — ..."`
+4. Doku-Änderungen separat committen (FEATURE_TASKS.md, vibe/TASKS.md,
+   vibe/DECISIONS.md, vibe/CODEBASE.md)
+5. TASKS.md neu lesen → nächsten Task in Klartext nennen → bestätigen.
+
+**Session completion:** Haupt-Checkliste oben in CLAUDE.md befolgen.
+---
+
+<!-- /ACTIVE FEATURE -->
 
 ## Active bug
 

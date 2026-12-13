@@ -8,7 +8,19 @@ Python-CLI-Code-Orchestrator mit drei externen Modellrollen, HITL, MCP-Bridge,
 Budgets und Session-Logging.
 
 ## Active work
-(nothing yet — add a feature with `feature:` or fix a bug with `bug:`)
+🔄 Claude als Orchestrator-Provider (interaktiv, ohne API-Key) (1/10)
+   Estimated: approx. 15-22 hours (S: 7, M: 3)
+   [x] T-001 · config.py Provider-Switch — Umgebungsvariable für den Wechsel DeepSeek/Claude-Console
+   [ ] T-002 · tools/usage.py Normalizer — Platzhalter-Kostenfelder für den Claude-Console-Pfad
+   [ ] T-003 · tools/call_claude_console.py — Request/Response-Datei-Handoff (Kernstück)
+   [ ] T-004 · tools/call_orchestrator.py — Weiche zwischen DeepSeek und Claude-Console
+   [ ] T-005 · tools/orchestrator.py umstellen — Plan/Review/Report rufen die neue Weiche statt DeepSeek direkt
+   [ ] T-006 · Tests für den Datei-Handoff (Timeout, kaputtes JSON, Erfolgsfall)
+   [ ] T-007 · Tests für die Weiche (DeepSeek/Claude-Console/unbekannt)
+   [ ] T-008 · Regressionscheck — volle Testsuite + Linter müssen weiter sauber sein
+   [ ] T-009 · Anleitung howto/CLAUDE_CONSOLE.md + CODEBASE.md aktualisieren
+   [ ] T-010 · superhirn-Skill um den Claude-Console-Modus ergänzen
+   → Full specs: vibe/features/2026-12-13-claude-orchestrator-console/FEATURE_TASKS.md (agent use)
 
 ## Completed
 (prior work not tracked — project onboarded on 2026-12-02)
@@ -16,9 +28,15 @@ Budgets und Session-Logging.
 ## Phase gates
 (not applicable — project pre-dates vibe-* framework)
 
+## What just happened
+✅ T-001 · config.py Provider-Switch — fertig
+   206 Tests grün, Ruff sauber.
+   Committed: feat(claude-orchestrator-console): T-001 — config.py orchestrator provider switch
+
 ## What's next
-Run `review:` on the current codebase to establish a quality baseline.
-Then use `feature:` or `bug:` to start tracking work normally.
+⬜ T-002 · tools/usage.py — normalize_claude_console_usage
+   Platzhalter-Kostenfelder für den Claude-Console-Pfad.
+Say "next" to begin.
 
 ## Phase 1 gate
 ✅ review: phase 1 — passed 2026-12-02 · 0 P0, 0 P1 (P2/P3 to backlog)

@@ -93,12 +93,25 @@ statt den gesamten Tool-Satz still zu deaktivieren.
 
 Beispiel aus `tools/retry.py`: Netzwerkfehler werden mit Backoff erneut versucht.
 
+Der `claude_console`-Orchestrator-Pfad hat kein Backoff/Retry — es gibt kein
+Netzwerk, das fehlschlagen könnte. Stattdessen begrenzt ein Timeout
+(`CLAUDE_CONSOLE_TIMEOUT_SECONDS`) das Warten auf die Response-Datei und
+bricht mit `TimeoutError` ab.
+
 ## Backend architecture
 
 API-Stil: externe JSON-HTTP-APIs (Hugging Face, DeepSeek, Gemini). Business-
 Logik liegt in `tools/`; der einzige Schreibpfad ist `apply_changes.py`.
 
-[Observed in: `tools/call_*.py`, `tools/apply_changes.py`]
+Ausnahme: der Orchestrator-Provider `claude_console` (seit
+`vibe/features/2026-12-13-claude-orchestrator-console/`) ruft keine HTTP-API.
+Er schreibt eine Request-Datei unter `sessions/claude_console/` und blockiert
+auf eine Response-Datei, die der Claude-Code-Agent in derselben Konsole
+schreibt — ein lokaler Datei-Handoff mit einem Menschen in der Schleife statt
+eines Netzwerk-Calls.
+
+[Observed in: `tools/call_*.py`, `tools/apply_changes.py`,
+`tools/call_claude_console.py`]
 
 ## Testing
 

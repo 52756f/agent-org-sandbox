@@ -80,3 +80,43 @@
 > P0: 2 → 0 · P1: 3 → 0 · P2: 2
 > Action: fixed via "fix all"
 > Report: vibe/spec-reviews/2026-12-02-vibe-init.md
+
+---
+
+### D-004 — Feature Start: Claude als Orchestrator-Provider (interaktiv, ohne API-Key)
+- **Date**: 2026-12-13 · **Task**: feature-add · **Type**: scope-change
+- **Folder**: vibe/features/2026-12-13-claude-orchestrator-console/
+- **What was planned**: N/A — nicht in einer PLAN.md vorgesehen (Projekt hat
+  keine, da es vor dem vibe-* Framework entstand); unplante Ergänzung.
+- **What was done**: FEATURE_SPEC.md, FEATURE_PLAN.md (10 Tasks),
+  FEATURE_TASKS.md angelegt. Zweiter Orchestrator-Provider `claude_console`:
+  Plan/Review/Report-Prompts laufen als Datei-Handoff
+  (`sessions/claude_console/*.request.json` →
+  `*.response.json`) an den Claude-Code-Agenten in derselben Konsole, in der
+  `superhirn.py`/`/superhirn <prompt>` gestartet wurde — kein
+  `ANTHROPIC_API_KEY`, kein Netzwerk-Call für diese Rolle. Default bleibt
+  `deepseek`, 0 Verhaltensänderung ohne gesetzte Env-Var.
+- **Why**: Testen, ob Claude in der Orchestrator-Rolle (Planen, Reviewen,
+  Reporten) bessere Ergebnisse liefert als `deepseek-v4-pro` — ohne dafür
+  einen zusätzlichen API-Key/Kosten einzuführen, da der Mensch die Läufe
+  ohnehin interaktiv aus einer Claude-Code-Konsole heraus startet.
+- **Alternatives considered**: Direkter Anthropic-API-Call mit
+  `ANTHROPIC_API_KEY` (verworfen — Nutzer wollte explizit keinen eigenen
+  Claude-API-Key und stattdessen die laufende Konsolensession nutzen).
+- **Impact on other tasks**: `.claude/skills/superhirn/SKILL.md` bekommt einen
+  neuen Abschnitt, der die bestehende Regel "Skill ist nicht der Orchestrator"
+  für den `claude_console`-Fall explizit aufweicht (Claude übernimmt dann für
+  die jeweilige Antwort die Orchestrator-Rolle); die Guardrails (kein
+  Projektdatei-Schreibzugriff, Checkpoints 1/2 unverändert) bleiben
+  unangetastet.
+- **Approved by**: human
+- **Tasks**: T-001 … T-010 | Estimated: 15-22 Stunden
+- Drift logged below.
+
+---
+## 2026-12-13 — Spec review: add-feature
+> P0: 0 · P1: 1 (gefixt) · P2: 2
+> Action: fixed (vibe/ARCHITECTURE.md "Backend architecture"/"Error handling"
+> um den claude_console-Pfad ergänzt; FEATURE_PLAN.md §10a ergänzt)
+> Report: vibe/spec-reviews/2026-12-13-add-feature.md
+---
