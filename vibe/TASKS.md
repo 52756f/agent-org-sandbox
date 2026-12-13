@@ -8,10 +8,10 @@ Python-CLI-Code-Orchestrator mit drei externen Modellrollen, HITL, MCP-Bridge,
 Budgets und Session-Logging.
 
 ## Active work
-🔄 Claude als Orchestrator-Provider (interaktiv, ohne API-Key) (1/10)
+🔄 Claude als Orchestrator-Provider (interaktiv, ohne API-Key) (2/10)
    Estimated: approx. 15-22 hours (S: 7, M: 3)
    [x] T-001 · config.py Provider-Switch — Umgebungsvariable für den Wechsel DeepSeek/Claude-Console
-   [ ] T-002 · tools/usage.py Normalizer — Platzhalter-Kostenfelder für den Claude-Console-Pfad
+   [x] T-002 · tools/usage.py Normalizer — Platzhalter-Kostenfelder für den Claude-Console-Pfad
    [ ] T-003 · tools/call_claude_console.py — Request/Response-Datei-Handoff (Kernstück)
    [ ] T-004 · tools/call_orchestrator.py — Weiche zwischen DeepSeek und Claude-Console
    [ ] T-005 · tools/orchestrator.py umstellen — Plan/Review/Report rufen die neue Weiche statt DeepSeek direkt
@@ -29,13 +29,13 @@ Budgets und Session-Logging.
 (not applicable — project pre-dates vibe-* framework)
 
 ## What just happened
-✅ T-001 · config.py Provider-Switch — fertig
+✅ T-002 · tools/usage.py normalize_claude_console_usage — fertig
    206 Tests grün, Ruff sauber.
-   Committed: feat(claude-orchestrator-console): T-001 — config.py orchestrator provider switch
+   Committed: feat(claude-orchestrator-console): T-002 — usage.py claude_console normalizer
 
 ## What's next
-⬜ T-002 · tools/usage.py — normalize_claude_console_usage
-   Platzhalter-Kostenfelder für den Claude-Console-Pfad.
+⬜ T-003 · tools/call_claude_console.py — Request/Response-Datei-Handoff (Kernstück)
+   Das Herzstück: Request-Datei schreiben, auf Response pollen, parsen, Timeout.
 Say "next" to begin.
 
 ## Phase 1 gate

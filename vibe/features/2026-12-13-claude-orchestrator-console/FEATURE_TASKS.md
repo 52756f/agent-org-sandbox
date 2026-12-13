@@ -40,7 +40,7 @@ abgedeckt (via `monkeypatch.setattr(config, ...)`).
 ---
 
 ### T-002 · tools/usage.py — normalize_claude_console_usage
-- **Status**: `[ ]`
+- **Status**: `[x]`
 - **Size**: S
 - **Spec ref**: FEATURE_SPEC.md#5-integration-points
 - **Dependencies**: None
@@ -65,7 +65,7 @@ gleicher Rückgabeform-Vertrag (`prompt_tokens`/`completion_tokens`/`total_token
 anderen Providern — `cost_tracker` muss nicht wissen, woher ein Record kommt.
 
 **Decisions**:
-- None yet.
+- Umgesetzt wie geplant. 206 Tests grün, Ruff sauber. Formtest folgt in T-006.
 ---
 
 ## Phase: Backend (Orchestrator-Pfad)
