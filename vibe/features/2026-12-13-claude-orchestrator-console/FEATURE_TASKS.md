@@ -256,7 +256,7 @@ Dateisystem außerhalb von `tmp_path`, nie echtes Warten.
 ---
 
 ### T-007 · tests/test_call_orchestrator.py
-- **Status**: `[ ]`
+- **Status**: `[x]`
 - **Size**: S
 - **Spec ref**: FEATURE_PLAN.md#9-testing-strategy
 - **Dependencies**: T-004
@@ -279,7 +279,9 @@ Dateisystem außerhalb von `tmp_path`, nie echtes Warten.
 **Architecture compliance**: Gleiches Testmuster wie beim Researcher-Dispatch.
 
 **Decisions**:
-- None yet.
+- 3 Tests, alle beim ersten Lauf grün: Default-Route zu DeepSeek, Route zu
+  Claude-Console, unbekannter Provider → ValueError mit dem Providernamen
+  in der Meldung.
 ---
 
 ### T-008 · Regressionscheck — volle Suite + Ruff
