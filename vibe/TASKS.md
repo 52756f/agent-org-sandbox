@@ -18,6 +18,13 @@ Budgets und Session-Logging.
    `deepseek`, 0 Verhaltensänderung ohne gesetzte Env-Var. 215/215 Tests grün.
    Abweichungen: D-005 (Monkeypatch-Ziele + Provider-Label-Fix), README.md-
    Konsistenzfix — beide in vibe/DECISIONS.md.
+   Live-Test (2026-12-13) deckte eine echte Lücke auf: `--mode autonomous`
+   (der empfohlene Default) lief am neuen Dispatch komplett vorbei
+   (`tools/agent_runtime.py:DeepSeekDecisionMaker` rief `call_deepseek_json`
+   direkt). Gefixt + ein zweiter Folgefehler (`tools/cost_tracker.py` kannte
+   `claude_console` nicht) — siehe D-007/D-008. Danach ein kompletter
+   autonomer Audit-Lauf Ende-zu-Ende erfolgreich gegen ein Testprojekt
+   verifiziert (Plan→Research→Fix→Write→Finish, $0.0244 Realkosten).
    → Full specs: vibe/features/2026-12-13-claude-orchestrator-console/FEATURE_TASKS.md
 (prior work before 2026-12-02 not tracked — project onboarded on 2026-12-02)
 

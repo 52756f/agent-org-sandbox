@@ -214,3 +214,39 @@
   `orchestrator.py`).
 - **Approved by**: human (Live-Test angefordert, Fix-Option "Jetzt
   nachziehen" bei Nachfrage gewählt)
+
+---
+
+### D-008 — Live-Test nach D-007-Fix erfolgreich: kompletter autonomer Audit-Lauf über claude_console
+- **Date**: 2026-12-13 · **Task**: feature-add (claude-orchestrator-console) · **Type**: verification
+- **Folder**: vibe/features/2026-12-13-claude-orchestrator-console/
+- **What was done**: Nach dem D-007-Fix erneut `--mode autonomous` mit
+  `SUPERHIRN_ORCHESTRATOR_PROVIDER=claude_console` gegen ein Wegwerf-Testprojekt
+  laufen lassen (absichtliche SQL-Injection in `app.py`). Dabei als die
+  Claude-Console-Gegenstelle persönlich jede der 7 Orchestrator-Entscheidungen
+  beantwortet (submit_plan → delegate_research → delegate_coding →
+  submit_changes → complete_step ×2 → finish). Ergebnis: `status=done
+  outcome=solved`, echter Fix geschrieben (String-Konkatenation →
+  parametrisierte Query), Kosten $0.0244 / 9915 Tokens — ausschließlich vom
+  echten Researcher- (huggingface) und Coder-Call (deepseek), alle 7
+  Orchestrator-Einträge in `usage_records` korrekt mit
+  `provider=claude_console` und 0 Tokens. Eine zusätzliche, bis dahin
+  unentdeckte Lücke dabei gefunden und gefixt: `tools/cost_tracker.py`'s
+  `PROVIDER_FALLBACK_PER_1M_USD` kannte `claude_console` nicht →
+  `KeyError`, sobald die erste Orchestrator-Antwort in die Kostensumme
+  einging. Fix: Zeilen-Eintrag `"claude_console": {"input": 0.0, "output":
+  0.0}` ergänzt (Tokens sind ohnehin immer 0, der Wert ist inert).
+  Zusätzlich beim ersten `finish`-Versuch beobachtet (kein Bug, erwartetes
+  Verhalten): die Runtime lehnt `finish` ab, solange nicht jeder Plan-Schritt
+  einzeln per `complete_step` bestätigt wurde (`research-1` war übersprungen
+  worden) — Fehlermeldung war klar und selbsterklärend, zweiter Versuch mit
+  `complete_step` davor lief durch.
+- **Why**: Verifiziert, dass der in D-007 gefixte Pfad nicht nur
+  theoretisch, sondern Ende-zu-Ende real funktioniert — inklusive Plan-
+  Freigabe (Checkpoint 1), Schreib-Freigabe (Checkpoint 2) und Kosten-
+  Buchhaltung.
+- **Alternatives considered**: Keine — reiner Verifikationslauf.
+- **Impact on other tasks**: Keins. Testartefakte (Scratch-Projekt,
+  Session-JSONs, `sessions/claude_console/`) nach dem Lauf entfernt.
+- **Approved by**: human (explizit angefragter Live-Test, Ergebnis nach
+  Abschluss berichtet)
