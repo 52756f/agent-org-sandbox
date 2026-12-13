@@ -104,10 +104,13 @@ bleibt als expliziter Fallback über
 
 ## 4. Claude Code (optional)
 
-Der Orchestrator ist **nicht mehr Claude**, sondern `deepseek-v4-pro` im
-Python-CLI (`superhirn.py`). Claude Code ist nur noch eine optionale
-Eingabemaske und darf nichts selbst planen oder reviewen — sonst zahlt man
-wieder Claude-Tokens.
+Der Orchestrator ist standardmäßig **nicht Claude**, sondern `deepseek-v4-pro`
+im Python-CLI (`superhirn.py`). Claude Code ist in diesem Default-Fall nur
+eine optionale Eingabemaske und darf nichts selbst planen oder reviewen —
+sonst zahlt man wieder Claude-Tokens.
+
+Ausnahme: der `claude_console`-Orchestrator-Provider kehrt das für Testläufe
+bewusst um — siehe [`CLAUDE_CONSOLE.md`](CLAUDE_CONSOLE.md).
 
 Wenn `/superhirn` trotzdem aus Claude Code heraus starten soll, die Skill
 global verlinken:
