@@ -179,3 +179,38 @@
   an `tools/orchestrator.py` muss jetzt `call_orchestrator_json` statt
   `call_deepseek_json` patchen (siehe D-005).
 - **Approved by**: human (Feature-Scope), agent-autonomous (Umsetzung)
+
+---
+
+### D-007 — Live-Test deckt zweiten Orchestrator-Call-Pfad auf (`--mode autonomous`)
+- **Date**: 2026-12-13 · **Task**: feature-add (claude-orchestrator-console) · **Type**: drift
+- **Folder**: vibe/features/2026-12-13-claude-orchestrator-console/
+- **What was planned**: Laut FEATURE_SPEC/PLAN sollte `claude_console` alle
+  Orchestrator-Aufrufe abdecken.
+- **What was done**: Ein Live-Test mit echtem `--mode autonomous`-Lauf
+  (auf Bitten des Nutzers) zeigte, dass der Plan trotz
+  `SUPERHIRN_ORCHESTRATOR_PROVIDER=claude_console` sofort von echtem
+  DeepSeek kam — nie erschien eine Datei unter `sessions/claude_console/`.
+  Ursache: `tools/agent_runtime.py:DeepSeekDecisionMaker` (die autonome
+  Runde-für-Runde-Entscheidung: research/coding/submit_plan/submit_changes/
+  finish/abort) ruft `call_deepseek_json` **direkt** auf — ein zweiter,
+  separater Orchestrator-Call-Pfad neben `tools/orchestrator.py`'s
+  `create_plan`/`review_output`/`synthesize_report` (die nur `--mode
+  pipeline` nutzt). FEATURE_SPEC/PLAN hatten nur Letzteren erfasst. Gefixt:
+  `DeepSeekDecisionMaker` ruft jetzt `call_orchestrator_json(role="decide")`;
+  derselbe hart codierte `"provider": "deepseek"`-Bug wie bei D-005 auch in
+  `_add_decision_usage` behoben; veralteter Modul-Docstring
+  ("DeepSeek v4 Pro is the only top-level decision maker") korrigiert.
+- **Why**: `--mode autonomous` ist der von der Skill und `howto/README.md`
+  empfohlene Default-Modus — ohne diesen Fix hätte `claude_console` in der
+  Praxis so gut wie nie gegriffen, nur im als Fallback markierten `--mode
+  pipeline`.
+- **Alternatives considered**: Keine — eindeutiger Bug, keine Abwägung nötig.
+- **Impact on other tasks**: Keins am Default-Pfad. `tools/agent_runtime.py`
+  gehört jetzt zu den Dateien, die beim nächsten Umbau des
+  Orchestrator-Dispatches mit beachtet werden müssen (war in FEATURE_PLAN.md
+  §1 nicht gelistet — Lücke für künftige vibe-add-feature-Läufe: bei
+  "Call-Stellen finden" auch `agent_runtime.py` grep'en, nicht nur
+  `orchestrator.py`).
+- **Approved by**: human (Live-Test angefordert, Fix-Option "Jetzt
+  nachziehen" bei Nachfrage gewählt)

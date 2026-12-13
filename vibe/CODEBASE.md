@@ -84,7 +84,10 @@ Nicht anwendbar — CLI-Projekt ohne UI-Komponenten.
 - `project_context.py` — Datei-Discovery, `~/projects.json`, Kontext-Dossier
 - `call_orchestrator.py` / `call_claude_console.py` — zweiter Orchestrator-Pfad
   ohne API-Key: Request-/Response-Dateien unter `sessions/claude_console/`
-  statt eines HTTP-Calls; Details in `howto/CLAUDE_CONSOLE.md`
+  statt eines HTTP-Calls; Details in `howto/CLAUDE_CONSOLE.md`. Zwei
+  Aufrufstellen nutzen diese Weiche: `tools/orchestrator.py` (Plan/Review/
+  Report, `--mode pipeline`) UND `tools/agent_runtime.py:DeepSeekDecisionMaker`
+  (die autonome Runde-für-Runde-Entscheidung, `--mode autonomous`, Default).
 
 ## 9. Integration points
 
