@@ -285,7 +285,7 @@ Dateisystem außerhalb von `tmp_path`, nie echtes Warten.
 ---
 
 ### T-008 · Regressionscheck — volle Suite + Ruff
-- **Status**: `[ ]`
+- **Status**: `[x]`
 - **Size**: S
 - **Spec ref**: FEATURE_SPEC.md#9-non-functional-requirements
 - **Dependencies**: T-005, T-006, T-007
@@ -312,7 +312,13 @@ niemals bestehende Tests anpassen, um sie zum Bestehen zu zwingen.
 FEATURE_SPEC.md §9 direkt.
 
 **Decisions**:
-- None yet.
+- 215/215 Tests grün (Delta +9 = 6 aus T-006 + 3 aus T-007, exakt wie erwartet).
+- Ruff sauber auf allen 8 Dateien dieses Features (ursprünglich 6 geplant,
+  `tests/test_orchestrator.py` kam als Abweichung D-005 dazu).
+- Repo-weiter Ruff-Lauf unverändert bei 13 vorbestehenden, außerhalb des
+  Scopes liegenden Befunden — keine neuen.
+- `git diff` gegen den Stand vor diesem Feature zeigt exakt die erwarteten
+  8 Dateien, nichts außerhalb des Scopes berührt.
 ---
 
 ## Phase: Docs

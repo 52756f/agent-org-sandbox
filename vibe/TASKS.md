@@ -8,7 +8,7 @@ Python-CLI-Code-Orchestrator mit drei externen Modellrollen, HITL, MCP-Bridge,
 Budgets und Session-Logging.
 
 ## Active work
-🔄 Claude als Orchestrator-Provider (interaktiv, ohne API-Key) (7/10)
+🔄 Claude als Orchestrator-Provider (interaktiv, ohne API-Key) (8/10)
    Estimated: approx. 15-22 hours (S: 7, M: 3)
    [x] T-001 · config.py Provider-Switch — Umgebungsvariable für den Wechsel DeepSeek/Claude-Console
    [x] T-002 · tools/usage.py Normalizer — Platzhalter-Kostenfelder für den Claude-Console-Pfad
@@ -17,7 +17,7 @@ Budgets und Session-Logging.
    [x] T-005 · tools/orchestrator.py umstellen — Plan/Review/Report rufen die neue Weiche statt DeepSeek direkt
    [x] T-006 · Tests für den Datei-Handoff (Timeout, kaputtes JSON, Erfolgsfall)
    [x] T-007 · Tests für die Weiche (DeepSeek/Claude-Console/unbekannt)
-   [ ] T-008 · Regressionscheck — volle Testsuite + Linter müssen weiter sauber sein
+   [x] T-008 · Regressionscheck — volle Testsuite + Linter müssen weiter sauber sein
    [ ] T-009 · Anleitung howto/CLAUDE_CONSOLE.md + CODEBASE.md aktualisieren
    [ ] T-010 · superhirn-Skill um den Claude-Console-Modus ergänzen
    → Full specs: vibe/features/2026-12-13-claude-orchestrator-console/FEATURE_TASKS.md (agent use)
@@ -29,13 +29,13 @@ Budgets und Session-Logging.
 (not applicable — project pre-dates vibe-* framework)
 
 ## What just happened
-✅ T-007 · tests/test_call_orchestrator.py — fertig
-   3 neue Tests (Default-Route DeepSeek, Route Claude-Console, unbekannter
-   Provider), alle beim ersten Lauf grün. 215 Tests insgesamt grün, Ruff sauber.
-   Committed: feat(claude-orchestrator-console): T-007 — tests for the orchestrator dispatch
+✅ T-008 · Regressionscheck — fertig
+   215/215 Tests grün, Ruff sauber auf allen 8 Dateien dieses Features,
+   repo-weiter Ruff-Lauf unverändert bei den 13 vorbestehenden Befunden,
+   git diff zeigt exakt die erwarteten Dateien.
 
 ## What's next
-⬜ T-008 · Regressionscheck — volle Suite + Ruff auf allen 6 neuen/geänderten Dateien
+⬜ T-009 · howto/CLAUDE_CONSOLE.md + vibe/CODEBASE.md-Update
 Say "next" to begin.
 
 ## Phase 1 gate
