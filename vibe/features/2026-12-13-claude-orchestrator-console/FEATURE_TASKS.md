@@ -72,7 +72,7 @@ anderen Providern — `cost_tracker` muss nicht wissen, woher ein Record kommt.
 
 ---
 ### T-003 · tools/call_claude_console.py — Kernmodul (Datei-Handoff)
-- **Status**: `[ ]`
+- **Status**: `[x]`
 - **Size**: M
 - **Spec ref**: FEATURE_SPEC.md#5-integration-points, FEATURE_PLAN.md#4-backend-changes-cli-runtime
 - **Dependencies**: T-001, T-002
@@ -120,7 +120,13 @@ dieses Modul ist absichtlich netzwerkfrei.
 „Testing"-Abschnitt).
 
 **Decisions**:
-- None yet.
+- Zeitstempel im Dateinamen ist `time.time_ns()` statt grob gerundeter
+  Sekunden-Timestamp — Grund: `review_output` kann kurz hintereinander für
+  `research_review` und `code_review` aufgerufen werden, eine Sekunden-
+  Auflösung hätte die zweite Request-Datei überschreiben können.
+- Archivierung passiert nur bei Erfolg; bei kaputtem JSON bleiben Request/
+  Response liegen, damit ein Mensch den Fehler direkt an Ort und Stelle sieht
+  (kein automatischer Retry in diesem interaktiven Modus).
 ---
 
 ### T-004 · tools/call_orchestrator.py — Dispatch
