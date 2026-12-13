@@ -120,3 +120,36 @@
 > um den claude_console-Pfad ergänzt; FEATURE_PLAN.md §10a ergänzt)
 > Report: vibe/spec-reviews/2026-12-13-add-feature.md
 ---
+
+### D-005 — T-005: Monkeypatch-Ziele + Provider-Label korrigiert
+- **Date**: 2026-12-13 · **Task**: T-005 (claude-orchestrator-console) · **Type**: drift
+- **Folder**: vibe/features/2026-12-13-claude-orchestrator-console/
+- **What was planned**: `tools/orchestrator.py`'s 3 Call-Stellen auf
+  `call_orchestrator_json` umstellen, `tests/test_orchestrator.py` sollte laut
+  FEATURE_TASKS.md T-005 dabei unverändert grün bleiben.
+- **What was done**: Nach dem Import-Swap (`call_deepseek_json` →
+  `call_orchestrator_json`) schlugen 6 Tests mit `AttributeError` fehl, weil
+  sie `orchestrator_module.call_deepseek_json` patchten — dieser Name existiert
+  im Modul-Namespace nicht mehr. Alle 6 Monkeypatch-Ziele auf
+  `call_orchestrator_json` umgestellt; eine Assertion
+  (`captured["model"] == config.DEEPSEEK_ORCHESTRATOR_MODEL`) durch
+  `captured["role"] == "plan"` ersetzt, da die Modellwahl jetzt eine Ebene
+  tiefer (in `call_orchestrator_json`/`call_deepseek_json`) passiert.
+  Zusätzlich `_usage_record` von hart codiertem `"provider": "deepseek"` auf
+  `config.orchestrator_provider()` umgestellt — sonst hätten Kostenberichte
+  unter `claude_console` fälschlich weiter "deepseek" als Provider gezeigt.
+- **Why**: Die Tests prüften eine Implementierungsdetail-Adresse
+  (Monkeypatch-Ziel), die der Umbau zwangsläufig verschiebt — exakt die
+  gleiche Situation wie D-002. Der Provider-Label-Fix war nötig, damit die
+  Kostenangabe nicht aktiv irreführend wird, sobald `claude_console` genutzt
+  wird (auch wenn Kostentracking dort laut FEATURE_SPEC.md ohnehin nur ein
+  Platzhalter ist — der Provider-Name selbst muss trotzdem stimmen).
+- **Alternatives considered**: `call_deepseek_json` zusätzlich als totes Alias
+  im Modul-Namespace behalten, damit alte Monkeypatches "funktionieren"
+  (verworfen — hätte nichts mehr abgefangen, da der echte Call jetzt über
+  `call_orchestrator_json` läuft; die Tests hätten unbemerkt den echten
+  Netzwerkpfad genommen statt den Fake).
+- **Impact on other tasks**: Keins — T-006/T-007 (neue Tests) sind von diesem
+  Namenswechsel nicht betroffen, sie testen die neuen Module direkt.
+- **Approved by**: agent-autonomous (im Rahmen des laufenden Feature-Baus,
+  Regressionscheck lief sofort danach grün: 206/206)

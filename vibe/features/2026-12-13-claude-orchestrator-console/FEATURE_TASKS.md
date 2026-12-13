@@ -162,7 +162,7 @@ nur Routing.
 ---
 
 ### T-005 · tools/orchestrator.py — 3 Call-Stellen umstellen
-- **Status**: `[ ]`
+- **Status**: `[x]`
 - **Size**: M
 - **Spec ref**: FEATURE_PLAN.md#4-backend-changes-cli-runtime
 - **Dependencies**: T-004
@@ -180,9 +180,11 @@ role="plan"|"review"|"report")` umstellen. Die `mock=True`-Zweige (Zeilen
 irrelevant (siehe Scope-Hinweis in FEATURE_PLAN.md §4).
 
 **Acceptance criteria**:
-- [ ] Alle drei Funktionen rufen `call_orchestrator_json` mit korrektem `role`
-- [ ] `mock=True`-Verhalten unverändert (keine Diff in den Mock-Zweigen)
-- [ ] `tests/test_orchestrator.py` läuft unverändert grün
+- [x] Alle drei Funktionen rufen `call_orchestrator_json` mit korrektem `role`
+- [x] `mock=True`-Verhalten unverändert (keine Diff in den Mock-Zweigen)
+- [ ] ~~`tests/test_orchestrator.py` läuft unverändert grün~~ — **Abweichung,
+      siehe Decisions unten**: 6 Monkeypatch-Ziele mussten von
+      `call_deepseek_json` auf `call_orchestrator_json` umgestellt werden.
 
 **Self-verify**: `git diff tools/orchestrator.py` zeigt ausschließlich die drei
 Call-Stellen + den Import-Block als Änderung — sonst nichts.
@@ -195,7 +197,20 @@ Review-/Report-Logik selbst ändern — nur die Aufrufzeile.
 reviewt/reportet; nur die Modellquelle ist jetzt indirekt.
 
 **Decisions**:
-- None yet.
+- **Abweichung von der ursprünglichen Annahme** ("tests/test_orchestrator.py
+  läuft unverändert grün"): 6 Tests patchten `orchestrator_module.call_deepseek_json`
+  direkt — dieser Name existiert nach dem Import-Swap nicht mehr in
+  `tools.orchestrator`'s Namespace, `monkeypatch.setattr` schlug mit
+  `AttributeError` fehl. Patch-Ziel auf `call_orchestrator_json` umgestellt,
+  eine Assertion (`captured["model"]`) auf `captured["role"] == "plan"`
+  geändert, da `call_orchestrator_json` kein `model`-Kwarg mehr entgegennimmt
+  (Modellwahl passiert jetzt eine Ebene tiefer). Gleiche Situation wie D-002
+  im Projekt (Monkeypatch-Ziele folgen einer Extraktion) — siehe
+  `vibe/DECISIONS.md` D-005.
+- **Zusätzlicher Fix, nicht ursprünglich geplant**: `_usage_record` hatte den
+  Provider hart auf `"deepseek"` codiert — das wäre auch unter
+  `claude_console` noch `"deepseek"` gewesen und hätte Kostenberichte falsch
+  attribuiert. Jetzt `config.orchestrator_provider()`.
 ---
 
 ## Phase: Tests
