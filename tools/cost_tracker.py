@@ -31,6 +31,11 @@ PROVIDER_FALLBACK_PER_1M_USD = {
     "gemini": {"input": 1.50, "output": 7.50},
     "huggingface": {"input": 1.40, "output": 4.40},
     "deepseek": {"input": 0.27, "output": 1.10},
+    # claude_console never reports real token counts (see
+    # tools.usage.normalize_claude_console_usage) — prompt/completion tokens
+    # are always 0, so this rate never actually multiplies anything. It only
+    # needs to exist so rates_for() doesn't KeyError for this provider.
+    "claude_console": {"input": 0.0, "output": 0.0},
 }
 
 
