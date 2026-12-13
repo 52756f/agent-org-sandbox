@@ -217,7 +217,7 @@ reviewt/reportet; nur die Modellquelle ist jetzt indirekt.
 
 ---
 ### T-006 · tests/test_call_claude_console.py
-- **Status**: `[ ]`
+- **Status**: `[x]`
 - **Size**: M
 - **Spec ref**: FEATURE_SPEC.md#8-edge-cases-und-fehlerzustände
 - **Dependencies**: T-003
@@ -246,7 +246,13 @@ Testfunktion.
 Dateisystem außerhalb von `tmp_path`, nie echtes Warten.
 
 **Decisions**:
-- None yet.
+- `time.time_ns` wird pro Test fix gemockt (statt ungesteuert echter Werte),
+  damit der erwartete Dateiname im Voraus bekannt ist und Response-Dateien
+  vor dem Aufruf "vorab abgelegt" werden können — testet den Zero-Poll-
+  Erfolgspfad direkt, ohne Sleep-Trick.
+- 6 Tests, alle beim ersten Lauf grün: Mock-Modus, Request-Inhalt, Vorab-
+  Response (Erfolg + Archivierung), kaputtes JSON (kein Archivieren), Timeout
+  (kein echtes Warten), Normalizer-Form.
 ---
 
 ### T-007 · tests/test_call_orchestrator.py

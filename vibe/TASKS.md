@@ -8,14 +8,14 @@ Python-CLI-Code-Orchestrator mit drei externen Modellrollen, HITL, MCP-Bridge,
 Budgets und Session-Logging.
 
 ## Active work
-🔄 Claude als Orchestrator-Provider (interaktiv, ohne API-Key) (5/10)
+🔄 Claude als Orchestrator-Provider (interaktiv, ohne API-Key) (6/10)
    Estimated: approx. 15-22 hours (S: 7, M: 3)
    [x] T-001 · config.py Provider-Switch — Umgebungsvariable für den Wechsel DeepSeek/Claude-Console
    [x] T-002 · tools/usage.py Normalizer — Platzhalter-Kostenfelder für den Claude-Console-Pfad
    [x] T-003 · tools/call_claude_console.py — Request/Response-Datei-Handoff (Kernstück)
    [x] T-004 · tools/call_orchestrator.py — Weiche zwischen DeepSeek und Claude-Console
    [x] T-005 · tools/orchestrator.py umstellen — Plan/Review/Report rufen die neue Weiche statt DeepSeek direkt
-   [ ] T-006 · Tests für den Datei-Handoff (Timeout, kaputtes JSON, Erfolgsfall)
+   [x] T-006 · Tests für den Datei-Handoff (Timeout, kaputtes JSON, Erfolgsfall)
    [ ] T-007 · Tests für die Weiche (DeepSeek/Claude-Console/unbekannt)
    [ ] T-008 · Regressionscheck — volle Testsuite + Linter müssen weiter sauber sein
    [ ] T-009 · Anleitung howto/CLAUDE_CONSOLE.md + CODEBASE.md aktualisieren
@@ -29,15 +29,13 @@ Budgets und Session-Logging.
 (not applicable — project pre-dates vibe-* framework)
 
 ## What just happened
-✅ T-005 · tools/orchestrator.py — fertig
-   Plan/Review/Report rufen jetzt die neue Weiche. Dabei zwei Nacharbeiten:
-   6 Tests mussten ihr Monkeypatch-Ziel nachziehen (siehe DECISIONS.md D-005),
-   und das Kosten-Label war hart auf "deepseek" codiert — jetzt korrekt.
-   206 Tests grün, Ruff sauber.
-   Committed: feat(claude-orchestrator-console): T-005 — orchestrator.py uses the new dispatch
+✅ T-006 · tests/test_call_claude_console.py — fertig
+   6 neue Tests (Mock, Request-Inhalt, Vorab-Response, kaputtes JSON, Timeout,
+   Normalizer-Form), alle beim ersten Lauf grün. 212 Tests insgesamt grün, Ruff sauber.
+   Committed: feat(claude-orchestrator-console): T-006 — tests for the file handoff
 
 ## What's next
-⬜ T-006 · tests/test_call_claude_console.py — Tests für den Datei-Handoff
+⬜ T-007 · tests/test_call_orchestrator.py — Tests für die Weiche (DeepSeek/Claude-Console/unbekannt)
 Say "next" to begin.
 
 ## Phase 1 gate
