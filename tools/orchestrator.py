@@ -11,7 +11,7 @@ to the human and only calls ``execute_write`` after approval.
 import json
 
 import config
-from tools.call_deepseek import call_deepseek_json
+from tools.call_orchestrator import call_orchestrator_json
 from tools.context import format_context
 from tools.plan_gates import validate_plan_roles
 
@@ -46,7 +46,7 @@ def _orchestrator_context(project_context: dict[str, str] | None) -> str:
 
 
 def _usage_record(model: str, usage: dict) -> dict:
-    return {"provider": "deepseek", "model": model, "usage": usage}
+    return {"provider": config.orchestrator_provider(), "model": model, "usage": usage}
 
 
 def _mock_plan(user_prompt: str, task_type: str, project_files: list[str]) -> dict:
@@ -157,10 +157,10 @@ def create_plan(
         "- Antworte AUSSCHLIESSLICH mit JSON, ohne Markdown-Fences.\n\n"
         f"JSON-SCHEMA: {_PLAN_SCHEMA}"
     )
-    raw = call_deepseek_json(
-        model=config.DEEPSEEK_ORCHESTRATOR_MODEL,
+    raw = call_orchestrator_json(
         system_prompt=_SYSTEM_PROMPT,
         prompt=prompt,
+        role="plan",
     )
     plan = {key: raw[key] for key in ("summary", "steps") if key in raw}
     ok, message = validate_plan(plan, require_research=diagnosis is None)
@@ -227,10 +227,10 @@ def review_output(
         "- Antworte AUSSCHLIESSLICH mit JSON, ohne Markdown-Fences.\n\n"
         f"JSON-SCHEMA: {_REVIEW_SCHEMA}"
     )
-    raw = call_deepseek_json(
-        model=config.DEEPSEEK_ORCHESTRATOR_MODEL,
+    raw = call_orchestrator_json(
         system_prompt=_SYSTEM_PROMPT,
         prompt=prompt,
+        role="review",
     )
     checks = raw.get("checks") if isinstance(raw.get("checks"), dict) else {}
     spec = bool(checks.get("spec", raw.get("pass", False)))
@@ -286,10 +286,10 @@ def synthesize_report(
         "offene Punkte. Keine erfundenen Fakten.\n"
         f"Antworte AUSSCHLIESSLICH mit JSON: {_REPORT_SCHEMA}"
     )
-    raw = call_deepseek_json(
-        model=config.DEEPSEEK_ORCHESTRATOR_MODEL,
+    raw = call_orchestrator_json(
         system_prompt=_SYSTEM_PROMPT,
         prompt=prompt,
+        role="report",
     )
     report = raw.get("report")
     if not isinstance(report, str) or not report.strip():

@@ -67,7 +67,7 @@ def test_validate_plan_allows_coder_only_when_diagnosis_already_done():
 def test_create_plan_real_call_uses_orchestrator_model(monkeypatch):
     captured = {}
 
-    def fake_call_deepseek_json(**kwargs):
+    def fake_call_orchestrator_json(**kwargs):
         captured.update(kwargs)
         return {
             "summary": "plan",
@@ -90,11 +90,11 @@ def test_create_plan_real_call_uses_orchestrator_model(monkeypatch):
             "usage": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15},
         }
 
-    monkeypatch.setattr(orchestrator_module, "call_deepseek_json", fake_call_deepseek_json)
+    monkeypatch.setattr(orchestrator_module, "call_orchestrator_json", fake_call_orchestrator_json)
 
     result = create_plan("Audit", "audit", "/tmp/project", ["app.py"], mock=False)
 
-    assert captured["model"] == config.DEEPSEEK_ORCHESTRATOR_MODEL
+    assert captured["role"] == "plan"
     assert result["plan"]["steps"][1]["agent"] == "deepseek"
     assert result["usage_records"][0]["provider"] == "deepseek"
 
@@ -102,7 +102,7 @@ def test_create_plan_real_call_uses_orchestrator_model(monkeypatch):
 def test_create_plan_includes_diagnosis_in_prompt(monkeypatch):
     captured = {}
 
-    def fake_call_deepseek_json(**kwargs):
+    def fake_call_orchestrator_json(**kwargs):
         captured.update(kwargs)
         return {
             "summary": "plan",
@@ -124,7 +124,7 @@ def test_create_plan_includes_diagnosis_in_prompt(monkeypatch):
             ],
         }
 
-    monkeypatch.setattr(orchestrator_module, "call_deepseek_json", fake_call_deepseek_json)
+    monkeypatch.setattr(orchestrator_module, "call_orchestrator_json", fake_call_orchestrator_json)
 
     create_plan(
         "Audit",
@@ -140,7 +140,7 @@ def test_create_plan_includes_diagnosis_in_prompt(monkeypatch):
 
 
 def test_review_output_combines_contract_with_spec_quality_consistency(monkeypatch):
-    def fake_call_deepseek_json(**kwargs):
+    def fake_call_orchestrator_json(**kwargs):
         return {
             "checks": {"spec": True, "quality": True, "consistency": False},
             "pass": True,
@@ -149,7 +149,7 @@ def test_review_output_combines_contract_with_spec_quality_consistency(monkeypat
             "usage": {"prompt_tokens": 1, "completion_tokens": 2, "total_tokens": 3},
         }
 
-    monkeypatch.setattr(orchestrator_module, "call_deepseek_json", fake_call_deepseek_json)
+    monkeypatch.setattr(orchestrator_module, "call_orchestrator_json", fake_call_orchestrator_json)
 
     result = review_output(
         user_prompt="Audit",
@@ -165,10 +165,10 @@ def test_review_output_combines_contract_with_spec_quality_consistency(monkeypat
 
 
 def test_review_output_rejects_when_mechanical_contract_failed(monkeypatch):
-    def fake_call_deepseek_json(**kwargs):
+    def fake_call_orchestrator_json(**kwargs):
         return {"checks": {"spec": True, "quality": True, "consistency": True}, "pass": True}
 
-    monkeypatch.setattr(orchestrator_module, "call_deepseek_json", fake_call_deepseek_json)
+    monkeypatch.setattr(orchestrator_module, "call_orchestrator_json", fake_call_orchestrator_json)
 
     result = review_output(
         user_prompt="Audit",
@@ -183,14 +183,14 @@ def test_review_output_rejects_when_mechanical_contract_failed(monkeypatch):
 
 
 def test_review_output_honors_a_lowered_pass_threshold(monkeypatch):
-    def fake_call_deepseek_json(**kwargs):
+    def fake_call_orchestrator_json(**kwargs):
         return {
             "checks": {"spec": True, "quality": True, "consistency": False},
             "reasoning": "minor inconsistency",
             "fix_instructions": "",
         }
 
-    monkeypatch.setattr(orchestrator_module, "call_deepseek_json", fake_call_deepseek_json)
+    monkeypatch.setattr(orchestrator_module, "call_orchestrator_json", fake_call_orchestrator_json)
     monkeypatch.setattr(config, "VERIFIER_PASS_THRESHOLD", 3)
 
     result = review_output(
@@ -205,14 +205,14 @@ def test_review_output_honors_a_lowered_pass_threshold(monkeypatch):
 
 
 def test_review_output_never_passes_when_contract_fails_even_at_lowered_threshold(monkeypatch):
-    def fake_call_deepseek_json(**kwargs):
+    def fake_call_orchestrator_json(**kwargs):
         return {
             "checks": {"spec": True, "quality": True, "consistency": True},
             "reasoning": "",
             "fix_instructions": "",
         }
 
-    monkeypatch.setattr(orchestrator_module, "call_deepseek_json", fake_call_deepseek_json)
+    monkeypatch.setattr(orchestrator_module, "call_orchestrator_json", fake_call_orchestrator_json)
     monkeypatch.setattr(config, "VERIFIER_PASS_THRESHOLD", 3)
 
     result = review_output(
