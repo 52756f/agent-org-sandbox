@@ -130,7 +130,11 @@ Beispiel aus `tests/test_call_deepseek.py`: echte API-Aufrufe werden über
 - **Always:** Vor jeder Code-Ausführung `vibe/CODEBASE.md` lesen.
 - **Ask first:** Neue Abhängigkeiten, destruktive Operationen, externe API-Keys.
 - **Never:** Secrets in Commits oder Logs; Worker-Writes außerhalb von
-  `apply_changes.py`; MCP-Tools außerhalb der Policy.
+  `apply_changes.py`; MCP-Tools außerhalb der Policy; Plan-/Write-Freigabe
+  (Checkpoint 1/2) entfernen oder umgehen — auch nicht für den
+  `claude_console`-Orchestrator-Pfad; dort einen echten Netzwerk-Call oder
+  `ANTHROPIC_API_KEY` einführen (der Sinn dieses Providers ist gerade, ohne
+  API-Key auszukommen).
 
 ## Code quality
 

@@ -363,7 +363,7 @@ einen Lauf durchführen.
 ---
 
 ### T-010 · .claude/skills/superhirn/SKILL.md — Claude-Console-Abschnitt
-- **Status**: `[ ]`
+- **Status**: `[x]`
 - **Size**: S
 - **Spec ref**: FEATURE_SPEC.md#5-integration-points, FEATURE_PLAN.md#4a-skill-changes-claudeskillssuperhirnskillmd
 - **Dependencies**: T-005
@@ -395,21 +395,27 @@ Skill liefert nur durch" für den Default-Fall aufrecht; der Claude-Console-Fall
 ist die einzige dokumentierte Ausnahme.
 
 **Decisions**:
-- None yet.
+- Abschnitt ans Dateiende angehängt (nach "Guardrails"), nicht mittendrin —
+  `git diff` zeigt 28 reine Einfügungen, keine bestehende Zeile verändert.
 ---
 
 ---
 #### Conformance: Claude als Orchestrator-Provider (interaktiv, ohne API-Key)
 > Tick after every task. All items ✅ before feature is shippable.
-- [ ] `claude_console`-Pfad funktional (Request schreiben → Response abwarten → parsen)
-- [ ] Timeout- und Parse-Fehlerfälle abgedeckt
-- [ ] Kein `ANTHROPIC_API_KEY` irgendwo referenziert
-- [ ] Default-Pfad (DeepSeek) unverändert, alle Alt-Tests grün
-- [ ] Alle neuen Tests pass
-- [ ] Linter clean (6 neue/geänderte Dateien)
-- [ ] Keine Regression im Coder-/Researcher-/HITL-Pfad
-- [ ] vibe/CODEBASE.md aktualisiert inkl. Kostentracking-Hinweis
-- [ ] howto/CLAUDE_CONSOLE.md vorhanden und eigenständig verständlich
-- [ ] .claude/skills/superhirn/SKILL.md beschreibt den Claude-Console-Modus,
+- [x] `claude_console`-Pfad funktional (Request schreiben → Response abwarten → parsen)
+- [x] Timeout- und Parse-Fehlerfälle abgedeckt
+- [x] Kein `ANTHROPIC_API_KEY` irgendwo referenziert
+- [x] Default-Pfad (DeepSeek) unverändert, alle Alt-Tests grün
+- [x] Alle neuen Tests pass (9 neue: 6 + 3, 215/215 insgesamt)
+- [x] Linter clean (8 neue/geänderte Dateien — 2 mehr als ursprünglich
+      geplant, siehe Decisions bei T-005/T-009)
+- [x] Keine Regression im Coder-/Researcher-/HITL-Pfad
+- [x] vibe/CODEBASE.md aktualisiert inkl. Kostentracking-Hinweis
+- [x] howto/CLAUDE_CONSOLE.md vorhanden und eigenständig verständlich
+- [x] .claude/skills/superhirn/SKILL.md beschreibt den Claude-Console-Modus,
       bestehende Guardrails unangetastet
 ---
+
+**Feature complete: 10/10 Tasks ✅. Abweichungen: D-005 (Monkeypatch-Ziele +
+Provider-Label-Fix in T-005), README.md-Konsistenzfix in T-009 — beide in
+vibe/DECISIONS.md dokumentiert.**

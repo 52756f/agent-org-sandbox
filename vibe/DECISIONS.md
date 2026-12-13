@@ -153,3 +153,29 @@
   Namenswechsel nicht betroffen, sie testen die neuen Module direkt.
 - **Approved by**: agent-autonomous (im Rahmen des laufenden Feature-Baus,
   Regressionscheck lief sofort danach grün: 206/206)
+
+---
+
+### D-006 — Feature Complete: Claude als Orchestrator-Provider (interaktiv, ohne API-Key)
+- **Date**: 2026-12-13 · **Task**: feature-complete · **Type**: discovery
+- **Folder**: vibe/features/2026-12-13-claude-orchestrator-console/
+- **What was planned**: 10 Tasks (T-001…T-010), siehe D-004.
+- **What was done**: Alle 10 Tasks abgeschlossen. Neuer Orchestrator-Provider
+  `claude_console` voll funktional: `config.py`-Switch, `tools/usage.py`-
+  Normalizer, `tools/call_claude_console.py` (Kernmodul), `tools/
+  call_orchestrator.py` (Dispatch), `tools/orchestrator.py` umgestellt,
+  9 neue Tests (6+3), Regressionscheck grün (215/215), `howto/
+  CLAUDE_CONSOLE.md`, `vibe/CODEBASE.md`-Update, `.claude/skills/superhirn/
+  SKILL.md`-Ergänzung. Zwei Abweichungen von der ursprünglichen Planung,
+  beide während der Umsetzung gefunden und sofort gefixt: D-005
+  (Monkeypatch-Ziele + hart codiertes Provider-Label) und ein
+  Konsistenzfix in `howto/README.md` §4 (siehe T-009-Decisions in
+  FEATURE_TASKS.md).
+- **Why**: Testen, ob Claude in der Orchestrator-Rolle bessere Ergebnisse
+  liefert als `deepseek-v4-pro`, ohne zusätzlichen API-Key/Kosten.
+- **Alternatives considered**: — (siehe D-004)
+- **Impact on other tasks**: Keins am Default-Pfad (0 Verhaltensänderung
+  ohne `SUPERHIRN_ORCHESTRATOR_PROVIDER=claude_console`). Zukünftige Arbeit
+  an `tools/orchestrator.py` muss jetzt `call_orchestrator_json` statt
+  `call_deepseek_json` patchen (siehe D-005).
+- **Approved by**: human (Feature-Scope), agent-autonomous (Umsetzung)
