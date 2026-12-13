@@ -130,7 +130,7 @@ dieses Modul ist absichtlich netzwerkfrei.
 ---
 
 ### T-004 · tools/call_orchestrator.py — Dispatch
-- **Status**: `[ ]`
+- **Status**: `[x]`
 - **Size**: S
 - **Spec ref**: FEATURE_PLAN.md#4-backend-changes-cli-runtime
 - **Dependencies**: T-003
@@ -157,7 +157,8 @@ nur Routing.
 **Architecture compliance**: Gleicher Dispatch-Seam wie beim Researcher-Provider.
 
 **Decisions**:
-- None yet.
+- Umgesetzt wie geplant, keine Abweichung. `role` wird bei `deepseek` einfach
+  ignoriert (nur `claude_console` braucht es für den Dateinamen).
 ---
 
 ### T-005 · tools/orchestrator.py — 3 Call-Stellen umstellen

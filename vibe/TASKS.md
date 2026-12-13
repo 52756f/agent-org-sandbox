@@ -8,12 +8,12 @@ Python-CLI-Code-Orchestrator mit drei externen Modellrollen, HITL, MCP-Bridge,
 Budgets und Session-Logging.
 
 ## Active work
-🔄 Claude als Orchestrator-Provider (interaktiv, ohne API-Key) (3/10)
+🔄 Claude als Orchestrator-Provider (interaktiv, ohne API-Key) (4/10)
    Estimated: approx. 15-22 hours (S: 7, M: 3)
    [x] T-001 · config.py Provider-Switch — Umgebungsvariable für den Wechsel DeepSeek/Claude-Console
    [x] T-002 · tools/usage.py Normalizer — Platzhalter-Kostenfelder für den Claude-Console-Pfad
    [x] T-003 · tools/call_claude_console.py — Request/Response-Datei-Handoff (Kernstück)
-   [ ] T-004 · tools/call_orchestrator.py — Weiche zwischen DeepSeek und Claude-Console
+   [x] T-004 · tools/call_orchestrator.py — Weiche zwischen DeepSeek und Claude-Console
    [ ] T-005 · tools/orchestrator.py umstellen — Plan/Review/Report rufen die neue Weiche statt DeepSeek direkt
    [ ] T-006 · Tests für den Datei-Handoff (Timeout, kaputtes JSON, Erfolgsfall)
    [ ] T-007 · Tests für die Weiche (DeepSeek/Claude-Console/unbekannt)
@@ -29,12 +29,12 @@ Budgets und Session-Logging.
 (not applicable — project pre-dates vibe-* framework)
 
 ## What just happened
-✅ T-003 · tools/call_claude_console.py — fertig
-   Request/Response-Datei-Handoff, Timeout, Archivierung bei Erfolg. 206 Tests grün, Ruff sauber.
-   Committed: feat(claude-orchestrator-console): T-003 — call_claude_console.py file handoff
+✅ T-004 · tools/call_orchestrator.py — fertig
+   Dispatch zwischen DeepSeek und Claude-Console. 206 Tests grün, Ruff sauber.
+   Committed: feat(claude-orchestrator-console): T-004 — call_orchestrator.py dispatch
 
 ## What's next
-⬜ T-004 · tools/call_orchestrator.py — Dispatch zwischen DeepSeek und Claude-Console
+⬜ T-005 · tools/orchestrator.py — die 3 Call-Stellen (Plan/Review/Report) auf die neue Weiche umstellen
 Say "next" to begin.
 
 ## Phase 1 gate
