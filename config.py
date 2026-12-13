@@ -69,6 +69,29 @@ ORCHESTRATOR_REVIEW_MAX_CHARS = int(
     os.environ.get("ORCHESTRATOR_REVIEW_MAX_CHARS", "120000")
 )
 
+# Orchestrator provider switch. "deepseek" (default) is the HTTP-API role
+# routing above. "claude_console" hands plan/review/report prompts to the
+# Claude Code agent running in the same console via local request/response
+# files instead of an API call — no ANTHROPIC_API_KEY involved.
+ORCHESTRATOR_PROVIDER = os.environ.get(
+    "SUPERHIRN_ORCHESTRATOR_PROVIDER", "deepseek"
+).strip().lower()
+
+CLAUDE_CONSOLE_DIR = os.environ.get(
+    "SUPERHIRN_CLAUDE_CONSOLE_DIR", "sessions/claude_console"
+)
+# How long to wait for a human/agent to answer a request file before giving up.
+CLAUDE_CONSOLE_TIMEOUT_SECONDS = int(
+    os.environ.get("SUPERHIRN_CLAUDE_CONSOLE_TIMEOUT_SECONDS", "1800")
+)
+CLAUDE_CONSOLE_POLL_SECONDS = float(
+    os.environ.get("SUPERHIRN_CLAUDE_CONSOLE_POLL_SECONDS", "2")
+)
+
+
+def orchestrator_provider() -> str:
+    return ORCHESTRATOR_PROVIDER
+
 # Autonomous runtime guards (tools/agent_runtime.py). The orchestrator decides
 # dynamically, but these hard limits stop runaway loops and spend.
 AUTONOMOUS_MAX_ITERATIONS = int(os.environ.get("SUPERHIRN_MAX_ITERATIONS", "20"))
