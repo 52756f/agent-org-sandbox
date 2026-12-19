@@ -6,8 +6,10 @@ RESEARCHER_PROVIDER = os.environ.get(
     "SUPERHIRN_RESEARCHER_PROVIDER", "huggingface"
 ).strip().lower()
 
-# Hugging Face Inference Providers (OpenAI-compatible router). The provider
-# suffix keeps model routing deterministic even when several providers host it.
+# Hugging Face Inference Providers (OpenAI-compatible router). ":featherless-ai"
+# stopped being a valid provider for this model (HTTP 400 "not supported by
+# provider 'featherless-ai'", found 2026-12-19) — ":fastest" lets the router
+# auto-pick a working, fast provider instead (confirmed working, user 2026-12-19).
 HUGGINGFACE_MODEL = (
     os.environ.get("HUGGINGFACE_MODEL")
     or os.environ.get("HF_MODEL")
@@ -15,14 +17,14 @@ HUGGINGFACE_MODEL = (
 )
 HUGGINGFACE_MODEL_BY_TASK = {
     "audit": os.environ.get(
-        "HUGGINGFACE_MODEL_AUDIT", "zai-org/GLM-5.3:featherless-ai"
+        "HUGGINGFACE_MODEL_AUDIT", "zai-org/GLM-5.3:fastest"
     ),
     "new_project": os.environ.get(
-        "HUGGINGFACE_MODEL_NEW_PROJECT", "zai-org/GLM-5.3:featherless-ai"
+        "HUGGINGFACE_MODEL_NEW_PROJECT", "zai-org/GLM-5.3:fastest"
     ),
 }
 HUGGINGFACE_MODEL_FALLBACK = os.environ.get(
-    "HUGGINGFACE_MODEL_FALLBACK", "zai-org/GLM-5.3:featherless-ai"
+    "HUGGINGFACE_MODEL_FALLBACK", "zai-org/GLM-5.3:fastest"
 )
 HUGGINGFACE_API_URL = os.environ.get(
     "HUGGINGFACE_API_URL", "https://router.huggingface.co/v1/chat/completions"

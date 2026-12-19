@@ -78,7 +78,7 @@ def test_real_mode_uses_router_and_parses_json(monkeypatch):
     assert result["provider"] == "huggingface"
     assert result["usage"]["reasoning_tokens"] == 4
     assert captured["url"].endswith("/chat/completions")
-    assert captured["payload"]["model"] == "zai-org/GLM-5.3:featherless-ai"
+    assert captured["payload"]["model"] == "zai-org/GLM-5.3:fastest"
     assert captured["headers"]["Authorization"] == "Bearer fake-hf-token"
     assert "rotate()" in str(captured["payload"])
 
