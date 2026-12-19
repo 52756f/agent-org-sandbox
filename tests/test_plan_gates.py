@@ -112,6 +112,21 @@ def test_collect_write_scope_only_counts_deepseek_steps():
     assert collect_write_scope_files(plan) == ["app.py", "lib.py"]
 
 
+def test_collect_write_scope_respects_declared_file_scope_for_read_only_audit():
+    plan = {
+        "file_scope": {"read": ["lib/KnifeGate.pm", "lib/History.pm"], "write": []},
+        "steps": [
+            {
+                "id": "audit",
+                "agent": "deepseek",
+                "goal": "analyse",
+                "files": ["lib/KnifeGate.pm", "lib/History.pm"],
+            },
+        ],
+    }
+    assert collect_write_scope_files(plan) == []
+
+
 def test_definition_of_done_blocks_solved(tmp_path):
     ok, message, missing = definition_of_done(
         applied_files=[str(tmp_path / "app.py")],
