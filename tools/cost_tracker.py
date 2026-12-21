@@ -1,9 +1,10 @@
-# Model rates, USD per 1M tokens (input / output), as of 2026-11-30. Not all
-# verified against a live pricing page — see the per-row notes below.
-# gemini-4-carbon's input/output prices are a promo valid through 2026-11-30;
-# verify the post-promo rate before relying on it for budgeting.
+# Model rates, USD per 1M tokens (input / output), re-verified 2026-12-21
+# against the providers' own pricing pages — see the per-row notes below.
+# gemini-4-carbon's promo rate ($2.00/$10.00) ended 2026-12-01; confirmed on
+# https://cloud.google.com/vertex-ai/generative-ai/pricing (explicit date on
+# the page) and https://aistudio.google.com/docs/pricing (current figure).
 MODEL_PRICING_PER_1M_USD = {
-    "gemini-4-carbon": {"input": 2.00, "output": 10.00},
+    "gemini-4-carbon": {"input": 4.00, "output": 20.00},
     "gemini-4-neon": {"input": 3.00, "output": 15.00},
     "gemini-4-hydrogen": {"input": 1.50, "output": 7.50},
     "gemini-3.5-flash-lite": {"input": 0.30, "output": 2.50},
@@ -13,15 +14,17 @@ MODEL_PRICING_PER_1M_USD = {
     "zai-org/GLM-5.3": {"input": 1.40, "output": 4.40},
     "zai-org/GLM-5.3:together": {"input": 1.40, "output": 4.40},
     "zai-org/GLM-5.3:featherless-ai": {"input": 1.40, "output": 4.40},
-    # DeepSeek pricing-page snapshots conflict on these two: deepseek-flash is
-    # consistent across sources ($0.14/$0.28), but deepseek-v4-pro has been
-    # reported anywhere from $0.435/$0.87 (permanent price-cut rate) to
-    # $1.74/$3.48 (pre-cut rate) depending on promo timing. For a budget *cap*
+    # DeepSeek's own pricing page (https://api-docs.deepseek.com/quick_start/
+    # pricing, re-checked 2026-12-21) bills by peak/off-peak and cache hit/miss
+    # rather than a flat rate: deepseek-v4-pro cache-miss input is $0.66
+    # (off-peak) / $1.32 (peak), output $1.98 (off-peak) / $3.96 (peak); cache
+    # hits are far cheaper ($0.022-$0.044 input). For a budget *cap*
     # (AUTONOMOUS_MAX_COST_USD) the unsafe error direction is under-pricing —
     # that lets the cap trip too late — so v4-pro intentionally uses the
-    # higher, pessimistic figure until re-verified against
-    # https://api-docs.deepseek.com/quick_start/pricing.
-    "deepseek-v4-pro": {"input": 1.74, "output": 3.48},
+    # peak, cache-miss figures (the most expensive real case) as a flat
+    # pessimistic estimate; deepseek-flash is consistent across sources at a
+    # flat $0.14/$0.28 and kept as-is.
+    "deepseek-v4-pro": {"input": 1.32, "output": 3.96},
     "deepseek-flash": {"input": 0.14, "output": 0.28},
 }
 

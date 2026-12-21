@@ -407,7 +407,7 @@ def _execute_action(state: AgentState, decision: dict, hitl, *, mock: bool) -> d
         _record_usage(
             state,
             output,
-            config.researcher_provider(),
+            output.get("provider", config.researcher_provider()),
             config.researcher_model_for(state.task_type),
         )
         state.research.append({"task": task, "output": output})

@@ -303,3 +303,52 @@
   (`SUPERHIRN_RESEARCHER_FALLBACK_PROVIDER` unset) bleibt unveraendertes
   Verhalten (Exception schlaegt wie bisher direkt durch).
 - **Approved by**: human ("gemini als fallback einschalten")
+
+---
+
+### D-010 — Fix: Preistabelle aktualisiert + Usage-Records taggen tatsächlichen Researcher-Provider
+- **Date**: 2026-12-21 · **Task**: review-finding (Architektur-Review, siehe
+  AGENT_ARCH.md-Risikotabelle) · **Type**: bugfix
+- **What was done**: Drei Befunde aus einer Architektur-Review behoben:
+  1. `tools/cost_tracker.py`: `gemini-4-carbon` war mit dem Promo-Preis
+     $2.00/$10.00 eingetragen, der laut
+     https://cloud.google.com/vertex-ai/generative-ai/pricing nur bis
+     2026-11-30 galt — seit 2026-12-01 gilt $4.00/$20.00 (bestätigt auch auf
+     https://aistudio.google.com/docs/pricing). Preis aktualisiert, Test
+     `test_gemini_4_carbon_rate_reflects_the_2026_12_01_price_increase`
+     ergänzt. Relevant, weil D-009s Gemini-Fallback dieses Modell fuer
+     `--task audit` real nutzen kann — der alte Preis haette
+     `AUTONOMOUS_MAX_COST_USD` real bis zum 2-fachen unterlaufen lassen.
+  2. `deepseek-v4-pro`: flacher Schaetzwert $1.74/$3.48 durch die auf
+     https://api-docs.deepseek.com/quick_start/pricing dokumentierten
+     Peak-/Cache-Miss-Werte $1.32/$3.96 ersetzt (DeepSeek bepreist nach
+     Peak/Off-Peak und Cache-Hit/Miss, kein Flatrate) — weiterhin bewusst
+     der teuerste reale Fall als pessimistische Schaetzung. Test
+     `test_deepseek_v4_pro_rate_uses_the_pessimistic_reported_estimate`
+     entsprechend angepasst.
+  3. `tools/call_gemini.py` setzt jetzt `parsed["provider"] = "gemini"`
+     (Gegenstueck zu `call_huggingface.py`s `"huggingface"`-Tag). Die drei
+     Stellen, die Researcher-Usage-Records bauen (`tools/orchestrator.py`
+     zweimal, `tools/agent_runtime.py`, `tools/pipeline.py`) lesen den
+     Provider jetzt aus `output.get("provider", config.researcher_provider())`
+     statt blind aus der statischen Config — sonst haette ein per D-009
+     ausgeloester Fallback-Call im Usage-Record/Session-Log weiterhin
+     "huggingface" behauptet, obwohl tatsaechlich Gemini gelaufen ist. Der
+     Dollarbetrag war davon nicht betroffen (Modell-Lookup in `rates_for()`
+     geht zuerst nach dem korrekten `model`-Feld), aber die Provider-Spalte
+     in Reports waere falsch gewesen. Neue Tests:
+     `test_call_gemini.py::test_real_mode_sends_prompt_and_parses_model_json`
+     (Provider-Assertion ergaenzt),
+     `test_orchestrator.py::test_run_plan_usage_record_reflects_actual_fallback_provider`.
+  Volle Suite danach gruen (224/224) bei entfernten Session-Env-Variablen;
+  dieselben zwei vorbestehenden, umgebungsabhaengigen Fehlschlaege wie in
+  D-009 bestehen weiter unveraendert, wenn `SUPERHIRN_ORCHESTRATOR_PROVIDER`/
+  `DEEPSEEK_CODER_MODEL` aus der Shell geerbt werden.
+- **Why**: Ein angefragtes Architektur-Review deckte die drei oben genannten
+  Lücken auf; der Nutzer bat um sofortige Umsetzung ("ja umsetzen").
+- **Alternatives considered**: Peak/Off-Peak- und Cache-Hit/Miss-Erkennung
+  fuer DeepSeek tatsaechlich im `usage`-Dict mitfuehren statt eines flachen
+  Pessimismus-Werts — verworfen als Scope-Erweiterung ueber den gemeldeten
+  Befund hinaus; der flache pessimistische Wert bleibt im Sinne von D-0xx
+  (sichere Fehlerrichtung fuer den Budget-Deckel) ausreichend.
+- **Approved by**: human ("ja umsetzen")

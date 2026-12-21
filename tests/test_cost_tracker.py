@@ -52,12 +52,24 @@ def test_deepseek_flash_has_a_verified_rate():
 
 
 def test_deepseek_v4_pro_rate_uses_the_pessimistic_reported_estimate():
-    # Pricing-page snapshots conflict ($0.435/$0.87 vs $1.74/$3.48 for v4-pro);
-    # for a budget *cap* the wrong error direction is to pick the cheaper
+    # DeepSeek bills by peak/off-peak and cache hit/miss rather than a flat
+    # rate (api-docs.deepseek.com/quick_start/pricing, checked 2026-12-21);
+    # for a budget *cap* the wrong error direction is to pick a cheaper
     # figure, since that would let AUTONOMOUS_MAX_COST_USD trip too late if
-    # the real rate turns out to be the higher one.
+    # the real call lands on the more expensive case. So v4-pro uses the
+    # peak, cache-miss rate ($1.32/$3.96) as its flat pessimistic estimate.
     rates = MODEL_PRICING_PER_1M_USD["deepseek-v4-pro"]
-    assert rates == {"input": 1.74, "output": 3.48}
+    assert rates == {"input": 1.32, "output": 3.96}
+
+
+def test_gemini_4_carbon_rate_reflects_the_2026_12_01_price_increase():
+    # cloud.google.com/vertex-ai/generative-ai/pricing states the promo rate
+    # ($2.00/$10.00) applied only through 2026-11-30; it doubled to
+    # $4.00/$20.00 from 2026-12-01 (confirmed on both Vertex AI and AI Studio
+    # pricing pages, checked 2026-12-21). The old promo figure would under-
+    # price this model by 2x.
+    rates = MODEL_PRICING_PER_1M_USD["gemini-4-carbon"]
+    assert rates == {"input": 4.00, "output": 20.00}
 
 
 def test_deepseek_orchestrator_and_coder_are_not_priced_identically():

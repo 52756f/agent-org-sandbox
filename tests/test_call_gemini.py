@@ -62,6 +62,7 @@ def test_real_mode_sends_prompt_and_parses_model_json(monkeypatch):
 
     assert result["summary"] == "one finding"
     assert result["findings"][0]["topic"] == "auth"
+    assert result["provider"] == "gemini"
     assert "fake-key-for-test" in captured["url"]
     assert "Suche nach schwachen Hashfunktionen" in str(captured["payload"])
     assert "import hashlib" in str(captured["payload"])

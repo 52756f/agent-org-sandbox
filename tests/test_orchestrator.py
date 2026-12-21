@@ -282,6 +282,48 @@ def _fake_code(*args, **kwargs):
     }
 
 
+def test_run_plan_usage_record_reflects_actual_fallback_provider(monkeypatch, tmp_path):
+    # If the researcher's real provider (e.g. a Gemini fallback after Hugging
+    # Face failed) differs from the statically configured one, the usage
+    # record must say which provider actually ran, not the static config —
+    # otherwise cost/observability reports silently mislabel fallback calls.
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "app.py").write_text("x = 1\n")
+    plan_result = create_plan("Audit", "audit", str(project), ["app.py"], mock=True)
+
+    import tools.pipeline as pipeline_module
+
+    def _fake_research_via_fallback(*args, **kwargs):
+        return {
+            "output": {
+                "findings": [],
+                "summary": "ok",
+                "provider": "gemini",
+                "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
+            },
+            "attempts": 1,
+            "verdict": {"pass": True, "message": "ok"},
+        }
+
+    monkeypatch.setattr(config, "RESEARCHER_PROVIDER", "huggingface")
+    monkeypatch.setattr(pipeline_module, "run_research_step", _fake_research_via_fallback)
+    monkeypatch.setattr(pipeline_module, "run_code_step", _fake_code)
+
+    result = run_plan(
+        plan_result=plan_result,
+        user_prompt="Audit",
+        task_type="audit",
+        project_path=str(project),
+        project_files=["app.py"],
+        project_context={"app.py": "x = 1\n"},
+        mock=True,
+    )
+
+    gemini_records = [r for r in result["usage_records"] if r["provider"] == "gemini"]
+    assert len(gemini_records) == 1
+
+
 def test_run_plan_escalates_when_research_review_keeps_failing(monkeypatch, tmp_path):
     project = tmp_path / "project"
     project.mkdir()

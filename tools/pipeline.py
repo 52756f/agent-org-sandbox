@@ -224,7 +224,7 @@ def run_pipeline(
     )
     usage_records = [
         {
-            "provider": config.researcher_provider(),
+            "provider": research["output"].get("provider", config.researcher_provider()),
             "model": research["output"].get("model", config.researcher_model_for(task_type)),
             "usage": research["output"]["usage"],
         },

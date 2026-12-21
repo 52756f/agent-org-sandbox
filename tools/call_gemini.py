@@ -142,5 +142,6 @@ def call_gemini(
 
     parsed["usage"] = normalize_gemini_usage(response.get("usageMetadata", {}))
     parsed["model"] = response.get("modelVersion", model)
+    parsed["provider"] = "gemini"
     emit("gemini_response", model=parsed["model"], task_type=task_type, raw_text=text, parsed=parsed)
     return parsed
