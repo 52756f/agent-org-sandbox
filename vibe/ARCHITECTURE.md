@@ -110,6 +110,13 @@ auf eine Response-Datei, die der Claude-Code-Agent in derselben Konsole
 schreibt — ein lokaler Datei-Handoff mit einem Menschen in der Schleife statt
 eines Netzwerk-Calls.
 
+Dieser Pfad ist kein reiner Testmodus: In diesem Projekt ist er seit
+2026-12-19 der aktive Orchestrator-Provider (`~/.superhirn_env`,
+`SUPERHIRN_ORCHESTRATOR_PROVIDER=claude_console`, siehe D-004/D-006/D-007/
+D-008 in `vibe/DECISIONS.md`). Praktische Folge: "autonome" Läufe
+blockieren faktisch auf einen Menschen, der die Request-Datei beantwortet
+(`CLAUDE_CONSOLE_TIMEOUT_SECONDS`), statt unbeaufsichtigt zu laufen.
+
 [Observed in: `tools/call_*.py`, `tools/apply_changes.py`,
 `tools/call_claude_console.py`]
 
@@ -155,7 +162,7 @@ nur Test- und MCP-Abhängigkeiten.
 | Layer | Technology | Notes |
 |---|---|---|
 | Runtime | Python 3.10+ | PEP 604 Syntax |
-| Worker-APIs | Hugging Face GLM-5.3, DeepSeek, Gemini | konfigurierbar |
+| Worker-APIs | Hugging Face GLM-5.3, DeepSeek, Gemini | konfigurierbar; aktuelle Rollenbelegung dieses Projekts siehe `vibe/CODEBASE.md` Tech-stack-Tabelle |
 | MCP | `mcp>=2.2.0,<3` | stdio / streamable HTTP |
 | Tests | pytest | zentrale Suite |
 | Persistenz | lokale JSON-Dateien | Session- und Event-Logs |

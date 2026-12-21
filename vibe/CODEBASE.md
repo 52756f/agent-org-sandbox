@@ -7,9 +7,9 @@
 | Layer | Technology |
 |---|---|
 | Runtime | Python 3.10+ |
-| Orchestrator | DeepSeek v4 Pro |
-| Coder | DeepSeek Flash |
-| Researcher | GLM-5.3 via Hugging Face; Gemini-Fallback |
+| Orchestrator | DeepSeek v4 Pro (Default). In diesem Projekt aktiv: **Claude** per Konsolen-Handoff (`~/.superhirn_env`, `SUPERHIRN_ORCHESTRATOR_PROVIDER=claude_console`, seit 2026-12-19, siehe `vibe/DECISIONS.md`) |
+| Coder | DeepSeek Flash (Default). In diesem Projekt aktiv: **deepseek-v4-pro** (`DEEPSEEK_CODER_MODEL`, seit 2026-12-19) |
+| Researcher | GLM-5.3 via Hugging Face; seit 2026-12-21 mit **Gemini als automatischem Fallback** bei Fehlern (`SUPERHIRN_RESEARCHER_FALLBACK_PROVIDER=gemini`, `tools/call_researcher.py`) |
 | MCP | mcp 2.x |
 | Tests | pytest |
 | Lint | Ruff |
@@ -97,7 +97,7 @@ Nicht anwendbar — CLI-Projekt ohne UI-Komponenten.
 | DeepSeek | Orchestrator/Coder | `DEEPSEEK_API_KEY` |
 | Gemini | Researcher-Fallback | `GOOGLE_API_KEY` |
 | MCP-Server | PostgreSQL/Polymarket | `--mcp-config` |
-| Claude-Console | Orchestrator-Provider (optional, Testmodus) | kein API-Key — Datei-Handoff unter `sessions/claude_console/`, siehe `howto/CLAUDE_CONSOLE.md` |
+| Claude-Console | Orchestrator-Provider (optional; in diesem Projekt aktiv, siehe Tech-stack-Tabelle oben) | kein API-Key — Datei-Handoff unter `sessions/claude_console/`, siehe `howto/CLAUDE_CONSOLE.md` |
 
 Orchestrator-Prompt: bei geladenen MCP-Tool-Specs werden Server, Tool,
 Beschreibung und `input_schema` (Argumente) angezeigt. Nicht erreichbare
@@ -125,3 +125,4 @@ testen nie das Netz.
 | 2026-12-02 | P2-Fix: mcp_client Serialisierungs-Fallback; Ad-hoc-Skripte → examples/, Ruff-exclude |
 | 2026-12-02 | Fix: Write-Scope aus `file_scope.write`; Read-only-Audits können sauber abschließen |
 | 2026-12-13 | Feature: zweiter Orchestrator-Provider `claude_console` (Datei-Handoff, kein API-Key, kein echtes Kostentracking) — `tools/call_orchestrator.py`, `tools/call_claude_console.py` |
+| 2026-12-21 | Fix: Tech-stack-Tabelle und Integrationstabelle korrigiert — nannten noch den Default (DeepSeek-Orchestrator, DeepSeek-Flash-Coder), nicht die seit 2026-12-19 aktive Rollenbelegung dieses Projekts (Claude-Orchestrator, deepseek-v4-pro-Coder, siehe D-004/D-006/D-007/D-008 in `vibe/DECISIONS.md`) |
