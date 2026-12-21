@@ -11,6 +11,7 @@ VIBE_MODE=manual
 
 **What it is:** Superhirn ist ein mehrschichtiger Code-Orchestrator, der einen Auftrag auf Orchestrator-, Researcher- und Coder-Rollen verteilt.
 **Stack:** Python 3.10+ CLI + DeepSeek + Hugging Face GLM-5.3 + Gemini-Fallback + MCP.
+**Aktuelle Rollenbelegung (`~/.superhirn_env`, seit 2026-12-19, siehe `vibe/DECISIONS.md`):** Orchestrator ist **Claude** (`SUPERHIRN_ORCHESTRATOR_PROVIDER=claude_console`, Konsolen-Handoff statt DeepSeek-API), Coder ist **deepseek-v4-pro** (`DEEPSEEK_CODER_MODEL`, vorher deepseek-flash). Ohne diese Env-Datei wäre der Default-Orchestrator die DeepSeek-API. Researcher ist standardmäßig GLM-5.3 über Hugging Face, mit **Gemini als automatischem Fallback** seit 2026-12-21 (`SUPERHIRN_RESEARCHER_FALLBACK_PROVIDER=gemini`, `tools/call_researcher.py`): schlägt der Hugging-Face-Call fehl, wird einmal automatisch mit Gemini wiederholt, bevor der Fehler durchschlägt. Siehe `.claude/skills/superhirn/SKILL.md`, Abschnitt „Claude-Console-Modus".
 **Codebase scale:** etwa 88 Dateien; zentrale Suite in `tests/`, Laufzeitlogik in `tools/`.
 
 ## Commands

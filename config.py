@@ -6,6 +6,15 @@ RESEARCHER_PROVIDER = os.environ.get(
     "SUPERHIRN_RESEARCHER_PROVIDER", "huggingface"
 ).strip().lower()
 
+# Optional automatic failover: if the primary researcher call raises, retry
+# once with this provider before giving up. Unset by default (no behavior
+# change for installations that never configured this) — set to "gemini" or
+# "huggingface" to enable; must differ from RESEARCHER_PROVIDER to take effect.
+RESEARCHER_FALLBACK_PROVIDER = (
+    os.environ.get("SUPERHIRN_RESEARCHER_FALLBACK_PROVIDER", "").strip().lower()
+    or None
+)
+
 # Hugging Face Inference Providers (OpenAI-compatible router). ":featherless-ai"
 # stopped being a valid provider for this model (HTTP 400 "not supported by
 # provider 'featherless-ai'", found 2026-12-19) — ":fastest" lets the router
@@ -115,6 +124,10 @@ AUTONOMOUS_MAX_PLAN_REJECTIONS = int(
 
 def researcher_provider() -> str:
     return RESEARCHER_PROVIDER
+
+
+def researcher_fallback_provider() -> str | None:
+    return RESEARCHER_FALLBACK_PROVIDER
 
 
 def researcher_provider_label() -> str:

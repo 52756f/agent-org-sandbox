@@ -269,3 +269,37 @@
   Session-JSONs, `sessions/claude_console/`) nach dem Lauf entfernt.
 - **Approved by**: human (explizit angefragter Live-Test, Ergebnis nach
   Abschluss berichtet)
+
+---
+
+### D-009 — Feature: Gemini als automatischer Researcher-Fallback
+- **Date**: 2026-12-21 · **Task**: feature-add (researcher-fallback) · **Type**: implementation
+- **What was done**: `tools/call_researcher.py` faengt jetzt eine Exception
+  aus dem primaeren Researcher-Call (huggingface/GLM-5.3) ab und wiederholt
+  sie einmal mit dem konfigurierten Fallback-Provider, statt den Fehler
+  direkt durchzureichen. Neue Config: `RESEARCHER_FALLBACK_PROVIDER`
+  (Env `SUPERHIRN_RESEARCHER_FALLBACK_PROVIDER`, Default leer/kein
+  Fallback) + Helper `researcher_fallback_provider()` in `config.py`. Bei
+  Fallback wird ein `researcher_fallback`-Event geloggt
+  (primary_provider/fallback_provider/task_type/error). Scheitert auch der
+  Fallback, schlaegt dessen Exception durch (kein stiller Doppel-Fehler).
+  `~/.superhirn_env` setzt `SUPERHIRN_RESEARCHER_FALLBACK_PROVIDER="gemini"`
+  — fuer dieses Projekt also aktiv: huggingface (GLM-5.3) primaer, Gemini
+  als Fallback. 4 neue/geaenderte Tests in `tests/test_call_researcher.py`
+  (Fallback-Erfolg, Fallback-auch-fehlgeschlagen, kein-Fallback-konfiguriert,
+  bestehender Default-Test unveraendert), volle Suite danach gruen bis auf
+  zwei vorbestehende, umgebungsabhaengige Fehlschlaege in
+  `test_orchestrator.py`/`test_superhirn_cli.py` (harter Literalwert
+  `"deepseek-flash"` gegen die D-0xx-Umstellung auf `deepseek-v4-pro` als
+  Coder-Modell in `~/.superhirn_env` — bestehen auch ohne diese Aenderung,
+  per `git stash` verifiziert).
+- **Why**: Nutzer wollte Gemini als Fallback, falls der primaere
+  Researcher-Call (Hugging Face) fehlschlaegt, statt den ganzen Audit-/
+  Scaffold-Lauf an einem einzelnen Provider-Ausfall scheitern zu lassen.
+- **Alternatives considered**: Researcher-Provider komplett auf Gemini
+  umstellen (kein echter Fallback, nur ein Wechsel) — verworfen, weil
+  explizit "Fallback" gewuenscht war, nicht ein Tausch des Primaer-Providers.
+- **Impact on other tasks**: Keins fuer andere Installationen — Default
+  (`SUPERHIRN_RESEARCHER_FALLBACK_PROVIDER` unset) bleibt unveraendertes
+  Verhalten (Exception schlaegt wie bisher direkt durch).
+- **Approved by**: human ("gemini als fallback einschalten")

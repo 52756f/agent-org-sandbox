@@ -1,13 +1,24 @@
 ---
 name: superhirn
-description: Startet den Superhirn-Audit/Scaffold-Lauf. Orchestrator ist DeepSeek v4 Pro, Coder ist DeepSeek Flash, Researcher ist GLM-5.3 über Hugging Face. Trigger auf "/superhirn <prompt>".
+description: Startet den Superhirn-Audit/Scaffold-Lauf. In diesem Projekt aktiv (siehe ~/.superhirn_env): Orchestrator ist Claude (Konsolen-Handoff), Coder ist deepseek-v4-pro, Researcher läuft standardmäßig als GLM-5.3 über Hugging Face mit Gemini als automatischem Fallback bei Fehlern. Ohne diese Env-Datei wäre der Default-Orchestrator DeepSeek und es gäbe keinen Researcher-Fallback. Trigger auf "/superhirn <prompt>".
 ---
 
 # Superhirn
 
-**Wichtig: Dieses Skill ist nicht der Orchestrator.** Planung, Reviews und der
-Abschlussreport laufen über `deepseek-v4-pro`; der Coder ist `deepseek-flash`,
-der Researcher läuft standardmäßig als GLM-5.3 über Hugging Face. Dieses Skill ist nur noch ein duenner Launcher,
+**Wichtig: Dieses Skill ist nicht der Orchestrator.** In diesem Projekt laufen
+Planung, Reviews und der Abschlussreport aktuell über **Claude** (Konsolen-
+Handoff statt DeepSeek-API — `~/.superhirn_env` setzt
+`SUPERHIRN_ORCHESTRATOR_PROVIDER=claude_console`, siehe „Claude-Console-Modus"
+unten); der Coder ist `deepseek-v4-pro` (ebenfalls über `~/.superhirn_env`,
+Variable `DEEPSEEK_CODER_MODEL` — vorher `deepseek-flash`), der Researcher
+läuft standardmäßig als GLM-5.3 über Hugging Face, mit **Gemini als
+automatischem Fallback** (`SUPERHIRN_RESEARCHER_FALLBACK_PROVIDER=gemini`,
+ebenfalls in `~/.superhirn_env`, seit 2026-12-21): schlägt der
+Hugging-Face-Call fehl, wiederholt `tools/call_researcher.py` ihn einmal
+automatisch mit Gemini, bevor der Fehler durchschlägt. Ohne diese Env-Datei
+(`SUPERHIRN_ORCHESTRATOR_PROVIDER` unset) wäre der Orchestrator stattdessen
+die DeepSeek-API, und ohne `SUPERHIRN_RESEARCHER_FALLBACK_PROVIDER` gäbe es
+keinen Researcher-Fallback. Dieses Skill ist nur noch ein duenner Launcher,
 damit nicht fuer jede Planungs-/Pruefrunde teure Tokens verbraucht werden.
 
 Vollstaendige Architektur: `AGENT_ARCH.md` im Repo-Root. Repo-Root ist das
@@ -19,7 +30,8 @@ fehlt, vom Skill-Verzeichnis aus aufwaerts suchen.
 
 1. **Nichts selbst analysieren.** Kein Projekt lesen, kein Plan im Kopf
    erstellen, keine Findings/Code-Reviews selbst schreiben. Das macht der
-   DeepSeek-Orchestrator im CLI.
+   Orchestrator im CLI (in diesem Projekt aktuell Claude per
+   Konsolen-Handoff, siehe „Claude-Console-Modus" unten).
 
 2. **CLI starten** (autonomer Modus; aus dem Repo-Root, damit `tools/`
    importierbar ist):
@@ -36,8 +48,9 @@ fehlt, vom Skill-Verzeichnis aus aufwaerts suchen.
 
    `--mode pipeline` ist der alte feste Ablauf (Research → Code) als Fallback.
 
-3. **Autonome Schleife.** Der DeepSeek-v4-Pro-Orchestrator entscheidet pro
-   Runde selbst, ob er Research (`delegate_research`), Coding
+3. **Autonome Schleife.** Der Orchestrator (in diesem Projekt aktuell Claude
+   per Konsolen-Handoff) entscheidet pro Runde selbst, ob er Research
+   (`delegate_research`), Coding
    (`delegate_coding`), einen Plan (`submit_plan`), Changes
    (`submit_changes`), Abschluss (`finish`) oder Abbruch (`abort`) braucht.
    Das CLI fuehrt das Tool aus und gibt das Ergebnis zurueck.
@@ -69,8 +82,11 @@ fehlt, vom Skill-Verzeichnis aus aufwaerts suchen.
 
 ## Claude-Console-Modus
 
-Nur aktiv, wenn `SUPERHIRN_ORCHESTRATOR_PROVIDER=claude_console` gesetzt ist.
-"Ablauf" und "Guardrails" oben gelten unveraendert fuer den `deepseek`-Default
+Nur aktiv, wenn `SUPERHIRN_ORCHESTRATOR_PROVIDER=claude_console` gesetzt ist —
+**in diesem Projekt der Fall:** `~/.superhirn_env` (von `run_superhirn.sh`
+eingelesen) setzt das standardmäßig, seit 2026-12-19 bewusst so eingestellt
+(siehe `vibe/DECISIONS.md`). Ohne diese Datei wäre `deepseek` der Default.
+"Ablauf" und "Guardrails" oben gelten unveraendert, unabhaengig vom Provider
 — in diesem Modus uebernimmt der Claude-Code-Agent zusaetzlich die
 Orchestrator-Rolle fuer einzelne Antworten, per Datei-Handoff statt API-Call.
 Details und Troubleshooting: `howto/CLAUDE_CONSOLE.md`.
