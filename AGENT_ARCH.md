@@ -17,6 +17,21 @@
 | **Language** | Python (Orchestrator/Coder/Researcher-Wrapper + CLI) + Markdown (Skill ist nur Launcher) |
 | **Latency target** | Async (Minuten) — interaktive CLI-Session ohne Echtzeit-Druck |
 
+> **Aktuelle Rollenbelegung in diesem Projekt** (`~/.superhirn_env`, seit
+> 2026-12-19, siehe `vibe/DECISIONS.md` D-004/D-006/D-007/D-008): Die
+> Rollen oben und im restlichen Dokument sind der ursprünglich geplante
+> Default (`deepseek-v4-pro` als Orchestrator). Tatsächlich läuft die
+> Orchestrator-Rolle in diesem Projekt über **Claude** per Datei-Handoff
+> (`SUPERHIRN_ORCHESTRATOR_PROVIDER=claude_console`) — die unten unter
+> „Why this framework" begründete Ablehnung von Claude als Orchestrator
+> ("abgelehnt wegen Kosten") wurde für dieses Projekt bewusst revidiert.
+> Der Coder ist hier `deepseek-v4-pro` statt `deepseek-flash`
+> (`DEEPSEEK_CODER_MODEL`). Der weiter unten beschriebene
+> Gemini-Fallback für den Researcher ist seit 2026-12-21 **automatisch**
+> bei einem fehlgeschlagenen Hugging-Face-Call
+> (`SUPERHIRN_RESEARCHER_FALLBACK_PROVIDER=gemini`, siehe D-009/D-010),
+> nicht mehr nur ein expliziter manueller Provider-Wechsel.
+
 ---
 
 ## Precision requirement (Geldverlust-Risiko)
